@@ -5,8 +5,6 @@ use futures_util::StreamExt;
 use futures_util::future::{Either, select};
 use std::collections::HashMap;
 use std::io::{Error, Result};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::Receiver;
 use zbus::message::Type;
 use zbus::Variant;
 
@@ -27,15 +25,6 @@ pub enum Event {
     Numbered(Call, u32),
     /// Dismissed, or taken back by its app. Not when only its popup went away.
     Closed(u32),
-}
-
-impl Event {
-    pub fn message(self) -> Option<Message> {
-        match self {
-            Self::New(_, message) => Some(message),
-            _ => None,
-        }
-    }
 }
 
 /// The body of a Notify call: app, replaced id, icon, title, body, actions, hints, time.
@@ -125,34 +114,9 @@ fn plain(body: &str) -> String {
     out
 }
 
-/// Shows each message until the channel ends or it is stopped. If several arrive
-/// while one is being shown, only the newest is shown next.
-pub fn run(messages: &Receiver<Event>, stop: &AtomicBool, mut show: impl FnMut(&Message) -> Result<()>) {
-    let mut last = None;
-    while let Ok(first) = messages.recv() {
-        let waiting = std::iter::once(first).chain(messages.try_iter());
-        let newest = waiting.filter_map(Event::message).last();
-        // What still waits after a stop is not shown, since each takes many seconds.
-        if stop.load(Ordering::Relaxed) {
-            break;
-        }
-        // Some apps repeat themselves.
-        if let Some(message) = newest.filter(|message| last.as_ref() != Some(message))
-            && show(&message).is_ok()
-        {
-            last = Some(message);
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::mpsc::channel;
-
-    fn message(app: &str, title: &str) -> Message {
-        Message { app: app.into(), title: title.into(), body: String::new() }
-    }
 
     const PATH: &str = "/org/freedesktop/Notifications";
     const NAME: &str = "org.freedesktop.Notifications";
@@ -216,65 +180,5 @@ mod tests {
         ] {
             assert_eq!(plain(body), want);
         }
-    }
-
-    fn new(app: &str, title: &str) -> Event {
-        Event::New((":1".into(), 1), message(app, title))
-    }
-
-    #[test]
-    fn shows_the_newest() {
-        let (send, messages) = channel();
-        let other = send.clone();
-        for m in [new("Signal", "1"), Event::Closed(1), new("Signal", "2"), Event::Closed(1)] {
-            send.send(m).unwrap();
-        }
-        drop(send);
-        let mut other = Some(other);
-        let mut shown = vec![];
-        let show = |m: &Message| {
-            shown.push(m.title.clone());
-            // More arrive while the first is being shown.
-            if let Some(send) = other.take() {
-                for title in ["2", "3", "4"] {
-                    send.send(new("Signal", title)).unwrap();
-                }
-            }
-            if m.title == "4" { Err(Error::other("unplugged")) } else { Ok(()) }
-        };
-        run(&messages, &AtomicBool::new(false), show);
-        assert_eq!(shown, ["2", "4"]);
-    }
-
-    #[test]
-    fn a_repeated_message_is_shown_once() {
-        let (send, messages) = channel();
-        let mut send = Some(send);
-        send.as_ref().unwrap().send(new("Signal", "1")).unwrap();
-        let mut shown = 0;
-        let show = |_: &Message| {
-            shown += 1;
-            if let Some(send) = send.take() {
-                send.send(new("Signal", "1")).unwrap();
-            }
-            Ok(())
-        };
-        run(&messages, &AtomicBool::new(false), show);
-        assert_eq!(shown, 1);
-    }
-
-    #[test]
-    fn nothing_is_shown_after_a_stop() {
-        let (send, messages) = channel();
-        send.send(new("Signal", "1")).unwrap();
-        let stop = AtomicBool::new(false);
-        let mut shown = 0;
-        run(&messages, &stop, |_| {
-            shown += 1;
-            send.send(new("Signal", "2")).unwrap();
-            stop.store(true, Ordering::Relaxed);
-            Ok(())
-        });
-        assert_eq!(shown, 1);
     }
 }

@@ -3,9 +3,9 @@
 use crate::hub::Apps;
 use crate::page::Page;
 use crate::watch::Event;
-use crate::{alert, card, lights, music, watch};
+use crate::{alert, card, lights, music};
 use gk68::if68::IF68;
-use gk68::screen::{Ended, Next, show_picture, stream};
+use gk68::screen::{Ended, Next, stream};
 use gk68::semitek;
 use gk68::semitek::layer::Layer;
 use gk68::semitek::remap::{Change, LiveKeys};
@@ -35,8 +35,6 @@ impl Kind {
 pub enum Job {
     /// Clock, load and the newest message, in place of the GIFs.
     Page,
-    /// Every message in place of the first picture.
-    Pictures,
     Lights { theme: Box<Theme>, keys: Option<Layer>, music: bool },
     /// Green while a message is unread.
     Alerts,
@@ -87,7 +85,6 @@ fn claim(take: fn() -> Result<File>, stop: &AtomicBool, tell: Tell) -> Option<Fi
 pub(crate) fn run(job: Job, messages: Receiver<Event>, stop: &AtomicBool, tell: Tell) {
     match job {
         Job::Page => page(messages, stop, tell),
-        Job::Pictures => pictures(&messages, stop, tell),
         Job::Lights { theme, keys, music } => light(&theme, keys.as_ref(), music, messages, stop, tell),
         Job::Alerts => alerts(messages, stop, tell),
     }
@@ -123,24 +120,6 @@ fn page(messages: Receiver<Event>, stop: &AtomicBool, tell: Tell) {
         };
         page.wait(Duration::from_secs(wait));
     }
-}
-
-fn pictures(messages: &Receiver<Event>, stop: &AtomicBool, tell: Tell) {
-    let Some(_only) = claim(gk68::claim_screen, stop, tell) else {
-        return;
-    };
-    let mut fonts = card::fonts();
-    tell(Status::On);
-    let show = |message: &card::Message| {
-        let shown = show_picture(|size| card::draw(&mut fonts, message, size), &mut sink());
-        tell(match &shown {
-            Ok(()) => Status::On,
-            Err(_) if !gk68::via::attached(&IF68) => Status::Away,
-            Err(e) => Status::Partly(format!("The last message could not be shown: {e}")),
-        });
-        shown
-    };
-    watch::run(messages, stop, show);
 }
 
 fn light(theme: &Theme, keys: Option<&Layer>, music: bool, messages: Receiver<Event>, stop: &AtomicBool, tell: Tell) {

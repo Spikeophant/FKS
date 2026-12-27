@@ -17,17 +17,16 @@ use std::sync::{LazyLock, Mutex};
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Mode {
     Page,
-    Pictures,
     Lights,
     Alerts,
 }
 
 impl Mode {
-    const ALL: [Mode; 4] = [Mode::Page, Mode::Pictures, Mode::Lights, Mode::Alerts];
+    const ALL: [Mode; 3] = [Mode::Page, Mode::Lights, Mode::Alerts];
 
     fn kind(self) -> Kind {
         match self {
-            Mode::Page | Mode::Pictures => Kind::Screen,
+            Mode::Page => Kind::Screen,
             Mode::Lights => Kind::Lights,
             Mode::Alerts => Kind::Alerts,
         }
@@ -38,7 +37,6 @@ impl Mode {
     fn action(self) -> Option<(u16, &'static str)> {
         match self {
             Mode::Page => Some((0x7e10, "Screen GIF")),
-            Mode::Pictures => Some((0x7e18, "Screen picture")),
             // These switch the keyboard by themselves.
             Mode::Lights | Mode::Alerts => None,
         }
@@ -48,7 +46,6 @@ impl Mode {
     fn key(self) -> &'static str {
         match self {
             Mode::Page => "page",
-            Mode::Pictures => "pictures",
             Mode::Lights => "lights",
             Mode::Alerts => "alerts",
         }
@@ -60,11 +57,6 @@ impl Mode {
                 "This replaces all GIFs stored on the keyboard's screen, and there is no backup of them. Its memory is \
                  written again and again while the page runs, and nobody knows how long it lasts. The key lighting \
                  may stand still meanwhile. If the screen hangs, unplug USB and switch the battery off for 10 seconds."
-            }
-            Mode::Pictures => {
-                "Every message replaces the first picture stored on the keyboard's screen, and there is no backup of \
-                 it. Other pictures may turn white too. Nobody knows how often its memory can be written. If the \
-                 screen hangs, unplug USB and switch the battery off for 10 seconds."
             }
             Mode::Lights => {
                 "While this is on, the keyboard uses a temporary layer. What you saved on its own layers does not work \
@@ -118,7 +110,8 @@ impl Config {
         };
         let modes = |what: &str| -> Result<Vec<Mode>, String> {
             let find = |key: String| Mode::ALL.into_iter().find(|mode| mode.key() == key).ok_or_else(|| bad(what));
-            strings(&file[what], what)?.into_iter().map(find).collect()
+            // Earlier versions could also show messages as pictures.
+            strings(&file[what], what)?.into_iter().filter(|key| key != "pictures").map(find).collect()
         };
         let name = |what: &str| match &file[what] {
             Value::Null => Ok(None),
@@ -437,7 +430,6 @@ impl App {
             let job = match on {
                 None => continue,
                 Some(Mode::Page) => Job::Page,
-                Some(Mode::Pictures) => Job::Pictures,
                 Some(Mode::Alerts) => Job::Alerts,
                 Some(Mode::Lights) => match self.lights_job() {
                     Ok(job) => job,
@@ -564,7 +556,7 @@ enum Press {
 }
 
 fn press(app: &App, mode: Mode) -> Press {
-    let factory = if mode == Mode::Pictures { "Fn+O" } else { "Fn+P" };
+    let factory = "Fn+P";
     let (Some((action, name)), Keyboard::If68, via::Status::Ready(state)) = (mode.action(), app.keyboard, &app.via) else {
         return Press::Usually(factory);
     };
@@ -576,11 +568,10 @@ fn press(app: &App, mode: Mode) -> Press {
 pub fn guide(app: &App) -> Option<Element<'_, Message>> {
     let live = &app.live;
     let mode = live.guide.filter(|mode| live.open && app.plugged.contains(&keyboard(mode.kind())))?;
-    let what = if mode == Mode::Pictures { "Message pictures are" } else { "The live page is" };
     let status = &live.status[index(mode.kind())];
     let title = match status {
-        Status::On | Status::Partly(_) => format!("{what} on"),
-        _ => format!("{what} turned on"),
+        Status::On | Status::Partly(_) => "The live page is on",
+        _ => "The live page is turned on",
     };
     let mut out = column![heading(title)];
     out = match press(app, mode) {
@@ -603,6 +594,7 @@ pub fn guide(app: &App) -> Option<Element<'_, Message>> {
                 .push((!sure).then(|| hint("That is the factory setting. Your keys could not be read just now.")))
         }
     };
+    out = out.push(hint("Every GIF slot shows the live page, so it does not matter which one you are on."));
     if live.config.apps[index(mode.kind())].is_empty() {
         out = out.push(text("No message shows up until you choose apps under \"Messages from\".").size(13).color(ORCHID));
     }
@@ -630,8 +622,8 @@ fn feature(app: &App, kind: Kind) -> Element<'_, Message> {
     let turn = |to| Message::Live(Edit::Turn(kind, to));
     let (about, choices): (_, &[(&str, Mode)]) = match kind {
         Kind::Screen => (
-            "The live page has a clock, processor and memory graphs, and the newest message. Or every message fills the screen as a picture.",
-            &[("Live page", Mode::Page), ("Messages as pictures", Mode::Pictures)],
+            "The live page has a clock, processor and memory graphs, and the newest message.",
+            &[("Live page", Mode::Page)],
         ),
         Kind::Lights => (
             "A theme on all keys. A message sends a ripple across them, and Escape stays green until it is dismissed.",
@@ -753,8 +745,8 @@ mod tests {
     #[test]
     fn settings_survive_a_restart() {
         let config = Config {
-            on: [Some(Mode::Pictures), Some(Mode::Lights), Some(Mode::Alerts)],
-            agreed: vec![Mode::Pictures, Mode::Lights, Mode::Alerts],
+            on: [Some(Mode::Page), Some(Mode::Lights), Some(Mode::Alerts)],
+            agreed: vec![Mode::Page, Mode::Lights, Mode::Alerts],
             apps: [apps(true, &[]), apps(false, &["A \"b\""]), apps(false, &["Signal"])],
             theme: Some("Mine".into()),
             keys: Some("Work".into()),
@@ -767,7 +759,7 @@ mod tests {
 
     #[test]
     fn a_file_cannot_skip_the_question() {
-        let config = Config { on: [Some(Mode::Page), None, None], agreed: vec![Mode::Pictures], ..Config::default() };
+        let config = Config { on: [Some(Mode::Page), None, None], agreed: vec![Mode::Lights], ..Config::default() };
         assert_eq!(Config::parse(config.text().as_bytes()).unwrap().on, [None; 3]);
         // Alerts are only for named apps.
         for (chosen, runs) in [(apps(true, &[]), false), (apps(true, &["Signal"]), true)] {
@@ -776,6 +768,15 @@ mod tests {
             let read = Config::parse(config.text().as_bytes()).unwrap();
             assert_eq!((read.on[2].is_some(), read.apps[2].all), (runs, false));
         }
+    }
+
+    #[test]
+    fn a_file_with_message_pictures_keeps_the_rest() {
+        let config = Config { on: [None, Some(Mode::Lights), None], agreed: vec![Mode::Lights], music: true, ..Config::default() };
+        let now: Value = serde_json::from_str(&config.text()).unwrap();
+        let mut old = now.clone();
+        (old["on"], old["agreed"]) = (json!(["pictures", "lights"]), json!(["pictures", "lights"]));
+        assert_eq!(Config::parse(old.to_string().as_bytes()).unwrap(), config);
     }
 
     #[test]
@@ -797,9 +798,9 @@ mod tests {
         assert!(!live.edit(Edit::Agree) && !live.any());
         live.edit(Edit::Turn(Kind::Screen, Some(Mode::Page)));
         assert!(live.edit(Edit::Agree) && live.config.on[0] == Some(Mode::Page));
-        // No app gets through yet, and the other mode asks for itself.
+        // No app gets through yet, and the other features ask for themselves.
         assert!(live.config.apps[0].is_empty());
-        assert!(!live.edit(Edit::Turn(Kind::Screen, Some(Mode::Pictures))));
+        assert!(!live.edit(Edit::Turn(Kind::Lights, Some(Mode::Lights))));
         assert_eq!(live.config.on[0], Some(Mode::Page));
         live.edit(Edit::Turn(Kind::Screen, None));
         assert!(!live.any());

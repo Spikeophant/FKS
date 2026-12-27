@@ -11,7 +11,7 @@ work with the tested firmware. No firmware flash is required.
 | --- | --- | --- |
 | [Skyloong GK68 HE](#skyloong-gk68-he) · `3151:5030` | Profile keys, Windows and Mac Fn maps, per-key RGB, switch type, debounce, polling and sleep | Green message alerts with automatic lighting recovery, key chatter detection and offline snapshot comparisons |
 | [Semitek GK64](#semitek-gk64) · `1ea7:0907` | Save keys, Fn combos, macros and a theme on layer 3 | Music spectrum, notification ripples, a green Escape key for pending messages and per-key press counts |
-| [Yunzii IF68](#yunzii-if68) · `36b0:30ee` | VIA keys, knob actions, lighting and screen clock | A live clock, CPU and RAM graphs, and desktop notifications on the GIF page, or a message on the picture page |
+| [Yunzii IF68](#yunzii-if68) · `36b0:30ee` | VIA keys, knob actions, lighting and screen clock | A live clock, CPU and RAM graphs, and desktop notifications on the GIF page |
 | [Keyhive UT47.2](#keyhive-ut472) · `a103:0472` | Four key layers and RGB lighting on VIA 9 | A visual editor for the older keycodes, with a typing check and undo for base-layer edits |
 
 **Check the variant before writing.** The GK68 HE is model 2967, USB revision
@@ -94,13 +94,16 @@ app remembers the choices in `~/.config/gk68/live.json` and starts them again wi
 | Keyboard | Feature | What it does to the keyboard |
 | --- | --- | --- |
 | IF68 | A page with a clock, CPU and RAM graphs and the newest message, on Fn+P | **Replaces all GIFs** on the screen without a backup and keeps writing |
-| IF68 | Every message as a picture, on Fn+O | **Replaces the first picture** without a backup. Others may turn white |
 | GK64 | A theme, ripples for messages, green Escape while one is unread, optional music spectrum, optional [layer file](layers/gk64-example.json) | Stores nothing. Saved layers do not work meanwhile |
 | GK68 HE | All keys green while a message is unread | Two stored writes for each alert, at least 30 seconds apart |
 
-The app switches the GK64 and GK68 by itself. The IF68 only changes pages from its own keys,
-so the app tells you what to press after you turn a page on. If you moved those keys, it
-names the ones your keyboard has now.
+The app switches the GK64 and GK68 by itself. The IF68 only changes pages from its own
+keys, so the app tells you what to press after you turn a page on. If you moved those
+keys, it names the ones your keyboard has now. The live page is in every GIF slot. Uploads
+to the picture page, as `if68-picture-test` does, can damage the other pictures. Turning
+to a damaged one can hang the screen on white, where Fn combos no longer help. Unplug the
+keyboard and plug it in again. If it stays stuck, leave it unplugged for 10 seconds with
+the battery switched off.
 
 **No app gets through until you choose it.** Apps that send a notification while the
 page is open are listed there, or add one by name. The IF68 and GK64 can also take

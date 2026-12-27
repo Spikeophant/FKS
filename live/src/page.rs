@@ -366,17 +366,15 @@ mod tests {
         assert!(page.over());
     }
 
-    /// Writes both layouts for a person to look at. Run with --ignored.
+    /// Writes the page for a person to look at. Run with --ignored.
     #[test]
     #[ignore]
     fn render() {
         let dir = std::env::var("GK68_RENDER_DIR").expect("GK68_RENDER_DIR");
         let (mut fonts, message) = (fonts(), message("Example", "Build finished"));
         let page = sample(&mut fonts, &message, SIZE).unwrap();
-        for (name, pixels) in [("page", page), ("picture", crate::card::draw(&mut fonts, &message, SIZE))] {
-            let head = format!("P6 {} {} 255\n", SIZE.width, SIZE.height);
-            std::fs::write(format!("{dir}/{name}.ppm"), [head.as_bytes(), pixels.as_flattened()].concat()).unwrap();
-        }
+        let head = format!("P6 {} {} 255\n", SIZE.width, SIZE.height);
+        std::fs::write(format!("{dir}/page.ppm"), [head.as_bytes(), page.as_flattened()].concat()).unwrap();
     }
 
     #[test]

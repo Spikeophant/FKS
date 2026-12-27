@@ -1543,6 +1543,7 @@ mod tests {
         (state.layers[1][18], state.layers[3][18]) = (0x1a, 0x7e10);
         let _ = app.update(Message::ViaLoaded(Ok(state)));
         assert!(has(&app, "Fn+Q or Fn+W"));
+        assert!(has(&app, "Every GIF slot shows the live page, so it does not matter which one you are on."));
         click(&mut app, "Got it");
         assert!(!has(&app, "Got it") && has(&app, "To see it, press Fn+Q or Fn+W on the keyboard."));
         // Turning it off closes the note too, and the GK64 needs none.

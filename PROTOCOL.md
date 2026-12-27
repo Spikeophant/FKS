@@ -617,6 +617,10 @@ Pictures of the screen, from the web tool, observed on 2026-12-24 with one pictu
 - After erasing 3 blocks and writing 192004 bytes, other pictures had turned white
   too. Erased flash reads as white, so the erase probably covers more than it was
   asked for. Not proven.
+- Reported by the owner on 2026-12-27: the knob, with its factory screen action, goes
+  through the pictures. On a damaged one the screen hangs on white, and Fn combos do not
+  get back to the GIFs. Replugging does, and starts on the GIF page. Sometimes it takes
+  10 seconds unplugged.
 - During an upload the screen shows a download page. It then goes back to the page it
   was on, so a new picture is seen at once only from the picture page.
 

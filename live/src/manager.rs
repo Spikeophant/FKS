@@ -155,7 +155,7 @@ mod tests {
         assert_eq!(RUNNING.fetch_add(1, Ordering::SeqCst), 0, "two at once");
         tell(Status::On);
         tell(Status::On);
-        if job == Job::Pictures {
+        if matches!(job, Job::Lights { .. }) {
             RUNNING.fetch_sub(1, Ordering::SeqCst);
             panic!("a bug");
         }
@@ -193,7 +193,9 @@ mod tests {
         assert_eq!([next(), next()], [Status::Starting, Status::On]);
         live.apply(wish(None));
         assert_eq!([next(), next()], [Status::Stopping, Status::Off]);
-        live.apply(wish(Some(Job::Pictures)));
+        let theme = serde_json::from_str(include_str!("../../themes/cyberpastel.json")).unwrap();
+        let theme = Box::new(gk68::theme::Theme::parse(&theme).unwrap());
+        live.apply(wish(Some(Job::Lights { theme, keys: None, music: false })));
         assert_eq!(next(), Status::Stopping);
         assert_eq!([next(), next()], [Status::Starting, Status::On]);
         assert!(matches!(next(), Status::Trouble(e) if e.contains("bug")));

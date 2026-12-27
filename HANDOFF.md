@@ -55,7 +55,7 @@ clock test displayed the correct local time.
 
 | Wired test on 2026-12-24 | Observation |
 | --- | --- |
-| Picture upload | The screen returned to its previous page. Other picture slots turned white. No page-selection request is known. |
+| Picture upload | The screen returned to its previous page. Other picture slots turned white, and turning to one can hang the screen until a replug (reported 2026-12-27). No page-selection request is known. |
 | Live counter | All frames arrived at least 818 ms before playback. |
 | Page switch | Seven switches two seconds apart took at most 183 ms each. The initial upload showed transient corruption. |
 | Block replacement | Replaced the first page three times while the second remained intact and visible. |
