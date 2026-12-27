@@ -86,7 +86,8 @@ install -Dm 0644 themes/gmk-metropolis.json ~/.config/gk68/themes/gmk-metropolis
 
 ## Live features
 
-Open **Live features** at the top of the window. Everything there is off at first.
+Open **Live features** at the top of the window. It shows those of the keyboards that
+are plugged in. Everything is off at first.
 Each feature says what it does to the keyboard and asks once before it starts. The
 app remembers the choices in `~/.config/gk68/live.json` and starts them again with it.
 

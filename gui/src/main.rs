@@ -1466,6 +1466,7 @@ mod tests {
     #[test]
     fn live_features_keep_it_running_without_a_tray() {
         let mut app = ready();
+        plug(&mut app, &[Keyboard::If68]);
         click(&mut app, "Live features");
         click(&mut app, "Live page");
         assert!(!app.stays(), "it only asks");
@@ -1492,6 +1493,34 @@ mod tests {
     }
 
     #[test]
+    fn live_features_are_only_those_of_plugged_in_keyboards() {
+        let titles = ["IF68 screen", "GK64 lights", "GK68 message alerts"];
+        let shown = |app: &App| titles.map(|title| ui(app).find(title).is_ok());
+        let mut app = ready();
+        let _ = app.update(Message::Live(live::Edit::Open));
+        for (keyboards, expected) in [
+            (&[Keyboard::Gk68][..], [false, false, true]),
+            (&[Keyboard::If68], [true, false, false]),
+            (&[Keyboard::Gk64, Keyboard::If68], [true, true, false]),
+            (&[Keyboard::Ut472], [false; 3]),
+        ] {
+            plug(&mut app, keyboards);
+            assert_eq!(shown(&app), expected, "{keyboards:?}");
+        }
+        assert!(ui(&app).find("There are no live features for the UT47.2.").is_ok());
+        let _ = app.update(Message::Plugged(vec![]));
+        assert!(shown(&app) == [false; 3] && ui(&app).find("No keyboard found. Plug one in by USB to see what it can do.").is_ok());
+        // One that is on can still be turned off without its keyboard.
+        plug(&mut app, &[Keyboard::Gk64]);
+        click(&mut app, "On");
+        click(&mut app, "I understand, turn it on");
+        plug(&mut app, &[Keyboard::If68]);
+        assert!(ui(&app).find("GK64 lights is on and waits for its keyboard.").is_ok());
+        click(&mut app, "Turn off");
+        assert!(!app.stays() && ui(&app).find("Turn off").is_err());
+    }
+
+    #[test]
     fn news_of_live_features_change_nothing_else() {
         let mut app = ready();
         app.asked_paint = Some(Paint::Dazzle);
@@ -1501,7 +1530,6 @@ mod tests {
         }
         assert!(app.asked_paint.is_some());
         click(&mut app, "Live features");
-        // Chosen for the first card, which is of the GK68 here.
         click(&mut app, "Signal");
         click(&mut app, "On");
         assert!(ui(&app).find("I understand, turn it on").is_ok());

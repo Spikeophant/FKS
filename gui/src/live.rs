@@ -503,38 +503,62 @@ pub fn view(app: &App) -> Element<'_, Message> {
     if let Some(why) = &live.deaf {
         page = page.push(text(why).size(14).color(ERROR));
     }
-    let mut kinds = Kind::ALL;
-    kinds.sort_by_key(|&kind| !app.plugged.contains(&keyboard(kind)));
-    for kind in kinds {
+    let (here, away): (Vec<_>, Vec<_>) = Kind::ALL.into_iter().partition(|&kind| app.plugged.contains(&keyboard(kind)));
+    if here.is_empty() {
+        let names: Vec<_> = app.plugged.iter().map(|keyboard| keyboard.name()).collect();
+        page = page.push(card(column![text(match &names[..] {
+            [] => "No keyboard found. Plug one in by USB to see what it can do.".into(),
+            names => format!("There are no live features for the {}.", names.join(" and ")),
+        })
+        .size(15)
+        .color(MUTED)]));
+    }
+    for kind in here {
         page = page.push(feature(app, kind));
     }
+    // Others only if they are on, or they could not be turned off without their keyboard.
+    for kind in away.into_iter().filter(|&kind| live.config.on[index(kind)].is_some()) {
+        page = page.push(card(column![
+            row![
+                text(format!("{} is on and waits for its keyboard.", title(kind))).size(14).color(MUTED),
+                plain("Turn off", Some(Message::Live(Edit::Turn(kind, None)))),
+            ]
+            .spacing(10)
+            .align_y(Center)
+        ]));
+    }
     scrollable(page.padding(iced::Padding::ZERO.right(board::SCROLLBAR))).into()
+}
+
+fn title(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Screen => "IF68 screen",
+        Kind::Lights => "GK64 lights",
+        Kind::Alerts => "GK68 message alerts",
+    }
 }
 
 fn feature(app: &App, kind: Kind) -> Element<'_, Message> {
     let live = &app.live;
     let on = live.config.on[index(kind)];
     let turn = |to| Message::Live(Edit::Turn(kind, to));
-    let (title, about, choices): (_, _, &[(&str, Mode)]) = match kind {
+    let (about, choices): (_, &[(&str, Mode)]) = match kind {
         Kind::Screen => (
-            "IF68 screen",
             "The live page has a clock, processor and memory graphs, and the newest message, on Fn+P. Or every message as a picture, on Fn+O.",
             &[("Live page", Mode::Page), ("Messages as pictures", Mode::Pictures)],
         ),
         Kind::Lights => (
-            "GK64 lights",
             "A theme on all keys. A message sends a ripple across them, and Escape stays green until it is dismissed.",
             &[("On", Mode::Lights)],
         ),
         Kind::Alerts => (
-            "GK68 message alerts",
             "All keys turn green while a message of an app you chose is unread. Lighting you change meanwhile stays.",
             &[("On", Mode::Alerts)],
         ),
     };
     let (color, state) = words(&live.status[index(kind)], on.is_some());
     let mut out = column![
-        row![heading(title), text("●").size(13).color(color), text(state).size(13).color(MUTED)].spacing(10).align_y(Center),
+        row![heading(title(kind)), text("●").size(13).color(color), text(state).size(13).color(MUTED)].spacing(10).align_y(Center),
         hint(about),
     ];
     let mut switch = row![chip_button("Off", on.is_none(), turn(None))].spacing(6);
