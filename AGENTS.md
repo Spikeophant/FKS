@@ -80,6 +80,22 @@ live-run rules separately before touching any connected keyboard.
 - Approved exception, 2026-12-24: rgb-paint may replace the saved color of all
   effects, though only the one showing can be backed up. It must ask first.
 
+## Reports for unsupported boards
+
+- A report for a new board comes from sysfs only: USB IDs, names, revision, interfaces and
+  HID descriptors. It sends nothing. Leave out serial numbers, key maps and macros. The user
+  sees all of it before it leaves the computer, and submits it themselves.
+- Exception to exact matching, approved by the owner on 2026-12-27: the report may ask an
+  unsupported board for its model and firmware if all of this holds.
+  - Its interface number and descriptor are exactly those of a supported board. USB IDs,
+    name and revision may differ.
+  - The user agreed for this board and this report, after being told that it is unverified.
+  - Only the identity reads of that matching family are sent: 8f for the GK68, 01 and 02 04
+    for VIA, 01 01 and 01 08 for Semitek. They are typed reads and stay in the library.
+  - It stops at the first refusal, error or odd answer. No other family is tried.
+  - Never the stock Keychron K6 below.
+- An answer does not make a board supported. Settings reads and writes stay blocked.
+
 ## VIA keyboards
 
 - The Yunzii IF68 (src/via.rs, src/if68.rs) changes over VIA only, through
