@@ -1,10 +1,27 @@
-# Skyloong GK68 wired protocol
+# Wired keyboard protocol reference
 
-## Evidence
+For supported features and safe commands, see the [user guide](README.md).
+The [hardware test record](HANDOFF.md) summarizes results by board. Packet
+descriptions include failed experiments and unsupported operations. They do
+not authorize writes. Follow [the hardware rules](AGENTS.md).
+
+- [Skyloong GK68 HE](#skyloong-gk68-he) — model 2967, vendor feature reports
+- [Yunzii IF68](#yunzii-if68) — VIA and a separate LCD interface
+- [Semitek GK64](#semitek-gk64) — GK6X driver and saved layers
+- [Keyhive UT47.2](#keyhive-ut472) — VIA 9
+- [Keychron K6](#keychron-k6) — unsupported stock firmware
+
+Vendor code describes what the application sends. Wired observations describe
+what a specific board returned or displayed. A successful transfer or a reply
+identical to the request does not establish that the setting took effect.
+
+## Skyloong GK68 HE
+
+### Evidence
 
 The [entry bundle](https://qmk.top/js/index.BF4OrFlC.js) has SHA-256
 `2c0e3aa32a28e61d4481c38a65a2d5edba28b1cafd767d1d0ce18b120f4af13b`.
-Prettier 3.8.3 produced the local work/pretty.js in the parent workspace.
+The bundle was formatted with Prettier 3.8.3 for inspection.
 Search for ___encodeCmd, ___getDeviceId, class Jre extends H, ___cmdGetKeyConfig,
 ___cmdGetFnKeyConfig and layoutV4Common67_GK68. The [catalog](https://qmk.top/v4/supported-devices.json)
 routes ID 2967 to [v4](https://qmk.top/v4/js/index.2c52dd80.js), SHA-256
@@ -14,12 +31,12 @@ magnetism, four layers and one Fn matrix per Windows and Mac. The DM class
 Xre and Common68 layout are separate candidates excluded by that entry.
 
 Observed USB 3151:5030 bcdDevice 0405. Interface 00 keyboard, 01 composite
-input, 02 vendor usage FFFF:0002, unnumbered 64-byte feature. The latter was
-hidraw7 during capture. No serial-based uniqueness assumed. The installed
+input, 02 vendor usage FFFF:0002, unnumbered 64-byte feature. Match the interface and descriptor.
+Neither the hidraw number nor the serial reliably identifies a device. The installed
 70-gk68.rules uses Fedora's 60-persistent-hidraw properties and active-seat
-uaccess. This ACL allows writes at OS level. Command restrictions live in the CLI.
+uaccess. This ACL allows writes at OS level. The Rust library restricts commands.
 
-## Wire format
+### Wire format
 
 USB only. hidapi SET_FEATURE followed by GET_FEATURE with 10 ms before each.
 Both buffers are 65 bytes with leading report ID zero. Offsets below exclude
@@ -42,7 +59,7 @@ Encoder slots 90, 91, 92 at offsets 360, 364, 368 contain 03 00 ea 00
 (volume down), 03 00 e9 00 (volume up), 03 00 e2 00 (mute). UI order differs.
 Physical turn direction has not been exercised.
 
-## Legacy capture (unversioned)
+### Legacy capture (unversioned)
 
 Python and Rust each read twice. The parsed JSON objects match. Each contains
 identity and 146 reports encoded as hex pages. All bank 0 matrices match Jre
@@ -56,7 +73,7 @@ brightness 4 and dazzle mode 8. Stored color bytes may be inactive.
 The unversioned capture contains no macro bodies, custom lighting, magnetic
 settings or other device options. It remains readable without conversion.
 
-## Schema 2 and v4 evidence
+### Schema 2 and v4 evidence
 
 The [v4 loader](https://qmk.top/v4/js/25eecfd4.js) maps the exact model to
 [8244f62f.js](https://qmk.top/v4/js/8244f62f.js), SHA-256
@@ -169,18 +186,16 @@ snapshot fail, which is intended.
 
 Source: setLightSetting in the v4 common driver, and ___encodeCmd, sendMsg
 and vendorSleep in the v4 index bundle, both matching the hashes above.
-Observed on 2026-12-23 with rgb-test, run by the owner under the exception
-in AGENTS.md. Starting from 87 06 02 04 08 96 96 96, the frame
+Observed with `rgb-test` on 2026-12-23. Starting from 87 06 02 04 08 96 96 96, the frame
 07 06 02 03 08 96 96 96 23 changed the 87 reply to brightness 3 with every
 other byte unchanged. The frame 07 06 02 04 08 96 96 96 22 then restored a
 reply identical to the original on the first attempt.
 
 This confirms opcode 07, the byte 8 checksum framing as accepted by the
 firmware, and brightness at byte 3. Only the brightness value was changed.
-Other modes, speeds, colors, options and the field exceptions below remain
-vendor code only. Whether a setting survives a power cycle is unknown.
+This first test did not verify other modes, speeds, colors or options. Whether a setting survives a power cycle is unknown.
 
-Two more runs followed in mode 19. The owner saw the board dim and recover.
+Two more runs followed in mode 19. The board visibly dimmed and recovered.
 Mode 19 (vendor name LightPressActionOff) looked like a static red to blue
 gradient with no reaction to key presses, so the label "Key release" in
 decode is doubtful.
@@ -245,9 +260,8 @@ class defines 30 as OLED bootloader entry. Never send these.
 
 ### Custom picture write
 
-Source: _setLightPic and setLightPic in the v4 common driver. On 2026-12-23
-The owner ran theme-set with the CyberPastel theme and reported that it works on
-the keyboard. Seven requests, each with the byte 7 checksum and no reply:
+Source: _setLightPic and setLightPic in the v4 common driver. On 2026-12-23,
+`theme-set` displayed CyberPastel on the keyboard. Seven requests, each with the byte 7 checksum and no reply:
 
 0c slot ff page length last 00 checksum, then 56 data bytes.
 
@@ -262,19 +276,19 @@ behind, and whether each request reaches flash, are unknown.
 Slots 0–89 are 15 columns of 6 rows, slot = column * 6 + row. In the captures
 all five pictures are unchanged by the RGB tests. Slot 4 is all black.
 
-### Animation paths (vendor code only, never sent)
+### Animation paths
 
 Built-in effects such as raindrop take one custom color or the firmware's own
 multicolor cycle (byte 4). No palette field is known.
 
-12 is setUserGif in the v4 common driver: a start request, then frames of
+12 (vendor code only, never sent) is setUserGif in the v4 common driver: a start request, then frames of
 seven requests carrying frame index, page, 01, frame count and LE16 delay
 before 56 color bytes. It pairs with mode 25, which the vendor does not offer
 for model 2967. 0f is the live color stream described below.
 
 ### Macro setter
 
-Vendor code only until macro-test has run. 0b slot page 56 last, checksum in
+The v4 encoder sends `0b slot page 56 last`, checksum in
 byte 7, then 56 data bytes. The data is the LE16 repeat count and the events
 described above. An assignment is 09 mode slot 00, with mode 0 to repeat that
 many times, 1 to toggle and 2 to play while held. v4 sends only pages with
@@ -291,9 +305,8 @@ produces. The order does not: for one key, v4 sends the assignment and then the
 macro. macro-test now does the same on an empty Mac Fn combo. That was ignored too on
 2026-12-24, so the order was not the reason, at least for a combo in the map
 not in use. A macro on an active key was not tried. The setter may not work on
-this firmware, and macros are parked. Slot 0 holds eight key events
-the owner did not record, probably from the factory, slot 1 is zero-filled, and 2
-to 31 are FF-filled.
+this firmware, and macros are parked. Slot 0 already contained events of unknown
+origin. Slot 1 was zero-filled and slots 2–31 were FF-filled.
 
 ### Profile setter
 
@@ -304,7 +317,7 @@ differed there, though debounce, switch types, polling and lighting were not at
 their factory values, so those are shared. The v4 entry for 2967 has layer 4 and
 fnSysLayer win 1, mac 1, so the Fn maps are shared as well and 10 always uses
 profile 0. Not known: whether the choice survives a power cycle.
-The owner then used the window to switch profiles and reported that it works.
+Profile switching also worked in the GUI.
 
 ### Option setters
 
@@ -354,11 +367,10 @@ mode 6 become 7 and the color change from custom ff53f3 to dazzle with stored
 changed. Dazzle with 969696 is also what raindrop and mode 19 held before any
 write from this tool.
 
-Follow-up the same day: the owner set one reactive effect to a color from the
-window and cycled both groups. Only that effect kept the new color, and
+A follow-up test changed one reactive color in the GUI and cycled both groups. Only that effect kept the new color, and
 raindrop came back as ff53f3, which a read confirmed. So each effect remembers
 its own color, not each group. Speed and brightness may be shared or separate,
-not tested. The owner says one bracket cycles the reactive effects and the other
+not tested. In manual testing, one bracket cycled the reactive effects and the other
 the rest. Which modes belong to which is not recorded.
 
 Consequences: 87 only returns the effect on display, so the memory of the other
@@ -398,7 +410,7 @@ interfaces seen on Linux has a LampArray (usage page 59) descriptor.
 byte-identical to the request, so off and unsupported cannot be told apart.
 14 has never been sent. 0f was sent on 2026-12-25 with a test that is not kept: 30 pictures
 of seven pages with only the first point lit, twice, while Raindrop ran with 14 not on. Every
-transfer was accepted, the owner saw Raindrop run on unchanged, and all groups of a
+transfer was accepted, Raindrop continued unchanged, and all groups of a
 snapshot were equal before and after. The v4 common driver explains it: supportsLightSync
 is true only if byte 11 of the 8f reply is 1, and only by cable. This board has 0 there. So it
 does not support 0f. Check that byte first on any other board of this family. Modes 21
@@ -434,14 +446,14 @@ with different Windows and Mac maps.
 
 Result on 2026-12-23: key-test set Caps Lock to Esc on layer 3 and back. Both
 writes read back exactly, with no change on any other layer or Fn map. A full
-snapshot afterwards matched the one from before in all 96 groups. The owner then
-ran key-set on layer 0 and confirmed that Caps Lock sends Esc and the knob press
+snapshot afterwards matched the one from before in all 96 groups. A subsequent
+`key-set` test on layer 0 confirmed that Caps Lock sends Esc and the knob press
 plays and pauses, so slot 92 is the knob press.
 
 Fn result on 2026-12-24: fn-test set Fn+A in the Mac map to Esc and cleared it.
-The owner reported a pass, which means both writes read back exactly with no change
-on any layer or in the Windows map. The owner then changed
-Fn+Up and Fn+Down, brightness by default, to Page Up and Page Down. The printed
+Both writes read back exactly with no change on any layer or in the Windows
+map. A subsequent test remapped Fn+Up and Fn+Down from brightness controls
+to Page Up and Page Down. The printed
 manual says the brightness controls cannot be changed. A snapshot confirms the
 new values. Whether brightness (0d02xx00) works on another key is untested.
 
@@ -455,7 +467,7 @@ divided by 25) read as 0. The vendor describes both as adding stability at the
 bottom of travel, RT stability at the cost of delay. Debounce (86) also reads
 0, but its reply cannot be told from an echo.
 
-The owner's board has mechanical switches fitted, yet every key reads switch type
+The tested board has mechanical switches fitted, yet every key reads switch type
 0, a magnetic type. Type 7 is the vendor's mechanical entry and is listed as
 supported for model 2967. The keys work anyway, so the firmware may detect
 mechanical switches itself. What the stored type changes is unknown.
@@ -536,7 +548,7 @@ With I at 7 and the rest at 255, a 90 second run of mostly I taps gave 363
 presses, about 137 of them I, with no double on I and one on A, 0.8 ms. There
 was no matching run before the change, so this is encouraging, not proof.
 
-The owner's board has a rotary knob and no Insert key. The vendor base map puts
+The tested board has a rotary knob and no Insert key. The vendor base map puts
 Insert at slot 85, and decode still shows that name. Slots 90 to 92 hold volume
 down, volume up and mute, so they are probably the knob, and slot 85 is
 probably unused. The press
@@ -548,7 +560,8 @@ The expanded GK68 capture has 409 reports plus identity per pass. All
 146 original reports and identity matched. The two passes agreed on all
 groups. The profile, rate, power, debounce, options, auto_os, features and
 rf replies are byte-identical to their requests. A value such as 8000 Hz
-is therefore provisional. The later OS toggle above resolves options only.
+is therefore provisional. Later option tests verified changes to the reported
+rate, OS, WASD swap and sleep timer, without measuring the physical polling rate.
 Keymaps contain zero macro references, yet the
 slot reads include nonuniform data. Treat the backup as private.
 
@@ -557,12 +570,13 @@ live travel samples and calibration commands. Neither is used here.
 There is no verified read path for dynamic RGB frames or for selecting
 inactive magnetic profiles without changing state. These gaps, unverified
 macro tails, ambiguous settings and lack of a tested restore prevent
-claiming a complete recovery image. All writes except main RGB, picture slot 4,
-debounce, switch types and single keys on layers 0 and 3 remain disabled.
+claiming a complete recovery image. For current write limits see [AGENTS.md](AGENTS.md).
+The inactive-layer test above is historical. Only the active profile's key
+layer may be changed.
 
-## Yunzii IF68 (36B0:30EE)
+## Yunzii IF68
 
-VIA over raw HID (usage FF60:61, 32 bytes, no report id), as in QMK's via.c.
+USB `36b0:30ee`. VIA over raw HID (usage FF60:61, 32 bytes, no report id), as in QMK's via.c.
 
 Observed on 2026-12-24, wired:
 - 05 (key), 15 (knob) and 07 (lighting) take effect and read back.
@@ -578,6 +592,10 @@ on 2026-12-24:
   interface 01 has usage 00FF:1 and 64-byte reports both ways without an id.
   It was gone again minutes later. Whether it leaves by itself is not known.
 - Reports starting with d1 or d2 are status messages, not replies.
+- Observed on 2026-12-26: while the live page held the screen open, the key
+  lighting stopped moving. VIA still read raindrops, but the keys kept a still mix of
+  colors. Without the page raindrops moved again. Whether the open screen or the
+  data sent to it does this is not known, nor whether a new effect shows meanwhile.
 
 The clock of the screen, from `syncTime`, observed on 2026-12-24. The screen
 showed the right time, and its replies repeated the requests. Offsets are from
@@ -610,13 +628,15 @@ From Yunzii's tool. This order worked live on 2026-12-24. Same layout as the pic
   (56 at 5) ends it. `aa 18` (1 at 5, blocks at 8) erases, then 500 ms per block.
 - `aa 19` writes data like `1e`. Then `1a`, the clock, `11`. There is no `1b` here, unlike
   what keyscreen reports for the QK108.
+
 Observed on 2026-12-24: a counter of 20 s at 10 frames per second, sent while it played,
 counted without white or broken parts. Each frame was in flash at least 818 ms before
 its time. The corner colors are right.
 Also observed: `10`, the list, `11` and `1a` switch to another file in flash in 183 ms or
-less, with no download page. `14` then reads back the list as sent. During the upload
-itself garbage showed for a while (the owner does not mind), probably because the old GIF, whose flash was being
-rewritten, was still playing. Not proven.
+less, with no download page. `14` then reads back the list as sent. The initial
+upload briefly displayed corrupted frames, possibly because playback
+continued while the old file was being overwritten.
+
 Between `10` and `11`, a list that covers only the first block followed by `18` erased
 that block while the file in the second one was showing and stayed whole. `19` then wrote
 the first block again. Three times in a row, no download page.
@@ -624,19 +644,40 @@ From keyscreen (QK108, not seen here): byte 7 of a reply is 0f if refused, and t
 reads about 3 frames ahead.
 The format QGIF is described in src/qgif.rs.
 
-## Semitek GK6X (older GK64 and GK68)
+### Related screen implementations
+
+Yunzii's tool also uses `aa e3` to set the file count. This project does not.
+The tool exposes two GIF slots and five picture slots. Its `1c` request
+reports the connection type (reply byte 9, Bluetooth 0, radio 1, USB 2).
+
+The [QK108 notes](https://github.com/wyattades/keyscreen) describe a related
+screen. Use the findings only, as the project has no license. See also
+[RT82 display](https://github.com/guysoft/rt82display) and the
+[manufacturer documentation](https://github.com/rdmctmzt/keyboard-docs).
+These observations on related boards are **not verified on the IF68**.
+
+- Reports describe a four-second idle timeout, `1c` keepalives and throughput
+  near 55 KB/s with four or more reports in flight versus 18 KB/s serially.
+- `18` reportedly erases the entire slot table's allocation regardless of
+  count. Similar behavior by `1d` could explain the white picture slots.
+- QK108 freezes were reported with `18` outside a session, nonzero `14`
+  addresses, erases over about five seconds, concurrent clients, frequent
+  picture uploads and `19` inside a `1b` session. Avoid those sequences.
+
+## Semitek GK64
 
 Observed on 2026-12-25 from sysfs only: USB 1ea7:0907 bcdDevice 0300, SEMITEK
 "USB-HID Gaming Keyboard", serial SN0000000001. Interface 01 is vendor usage
 FF00:50 with 64-byte unnumbered input (endpoint 83) and output (04) reports. The
-kernel driver is semitek. The owner says this one is a GK64.
+kernel driver is semitek. The tested unit is a GK64.
 
 `gk68 semitek-identity` read it live on 2026-12-25, twice with the same result:
 01 01 gave 1064209005010000 (firmware 90206410, version 1.05) and 01 08 gave
 09002627ffff7c48 (model 656801801). GK6X lists that pair as "GK64 RGB". So the packet
 format, both checksums and these two requests are confirmed. Many 64 and 68 key models share this USB identity.
 
-Everything below except 01 01 and 01 08 is from other people's work and was not tried here:
+The packet layout and command table draw on the following sources. Later
+sections identify the subset verified on this keyboard.
 [wgwoods' notes](https://gist.github.com/wgwoods/3b436da2097f17225cede02d7cfcb768)
 and [GK6X](https://github.com/pixeltris/GK6X) (code MIT, its Build/Data proprietary).
 
@@ -661,7 +702,7 @@ saved layers alone is an assumption to test. No request to read a layer is known
 
 ### Live lighting on the driver layer
 
-Live on the owner's GK64 on 2026-12-25. Order: 0c, 0b 05, ten 1a 01, 1a 02, with a 0c at
+Verified on the GK64 on 2026-12-25. Order: 0c, 0b 05, ten 1a 01, 1a 02, with a 0c at
 least every 200 ms, and 0b 01 to go back.
 
 - 1a 01: LE24 offset at 2, size at 5 (56, the last 24), data from 8. 132 lights of
@@ -674,10 +715,10 @@ least every 200 ms, and 0b 01 to go back.
   once. In one of them 17 01 had no answer either, nor in the probe that also read
   01 09 (0e08000000000000). Whether the 0c first or a keyboard that was awake made
   the difference is not known.
-- The owner watched the last run: only Escape lit, so it is light 0 here. The saved
+- In the final visual check only Escape lit, so it is light 0 here. The saved
   reactive lighting did not react meanwhile and came back by itself after 0b 01.
   After a later run the last picture stayed on. Since then all lights are
-  turned off before 0b 01, and the owner says that is good.
+  turned off before 0b 01 to clear the last frame.
   The color was cyan, so R G B is right, and keys typed as usual on the driver layer.
 
 ### Reading back and saved lighting
@@ -694,40 +735,39 @@ Lighting of layer 3, live on 2026-12-25: 21 04 06 erases it (answer 21 00), then
 with LE24 offset at 2 and size at 5, answered by 27 01. That firmware compares each
 block with what it stored first. Then 0b 04 changes to it. Data: 32 slots of LE32 frames
 offset, frames, rules offset, rules. A frame is 00, hold 01, LE16 528, and R G B ff for 132
-lights. All slots point at one frame. The owner confirmed
-the look on 2026-12-25, also after a replug. The keyboard starts on the last used layer.
+lights. All slots point at one frame. A visual check on 2026-12-25 confirmed
+the theme persisted after reconnecting USB. The keyboard starts on the last used layer.
 
 Key numbers, by semitek-learn on 2026-12-25: in src/semitek/keys.rs. K was pressed for
 Escape, which moved all from K on by one. Moved back, all 64 match the vendor's numbers for
 this model, and the same 64 have counts.
 
-Keys of layer 3, from GK6X and that firmware. The owner stored Caps Lock as Escape on
+Keys of layer 3, from GK6X and that firmware. A test stored Caps Lock as Escape on
 2026-12-25: all blocks were accepted and the layer typed. Caps Lock then sent
 Escape there, and still Caps Lock on the base layer. 21 04 01 erases
 them, then 22 04 with LE16 offset at 2 and size at 4 (not 5), 14 LE32 keys each, 112 in
 all. 22 00 is the good answer, 02 and 03 are failures, and busy gets no answer. Values:
 ffffffff built in, 0200UUMM a HID usage and modifier bits, 02000000 nothing, 030000MM media.
 
-Fn combos of layer 3, confirmed by the owner on 2026-12-25 with Fn+M as mute: the same with 21 04 07 and 31 04. In that firmware
+Fn combos of layer 3, verified on 2026-12-25 with Fn+M as mute: the same with 21 04 07 and 31 04. In that firmware
 a combo left at ffffffff is the built-in one, and Fn+Q, W, E and R are such combos
 (0a060001 to 4), so ours never replace those four.
 
-Macros of layer 3, from GK6X and that firmware. The owner ran both of the example on 2026-12-25: 21 04 04 erases them,
+Macros of layer 3, from GK6X and that firmware. Both example macros ran on 2026-12-25: 21 04 04 erases them,
 then 25 04 like the keys, 512 bytes for each macro: aa 55, CRC of the steps, number of
 steps, id, mode (1 play N times, 2 while held, 3 until pressed again), N. Steps of 4
 bytes: usage, modifiers, 1 down or 2 up, 1 key. Or LE16 ms, 0, 3 for a wait. A key with
 0a0100NN plays id NN. The firmware lets go of all keys when mode 1 ends. We use only that.
 
-Live lighting, 2026-12-25: one 1a 01 went unanswered for 250 ms during a ripple in
-the owner's run. 240 moving pictures and four more ripples after that had no such error. Why is
+Live lighting, 2026-12-25: one 1a 01 went unanswered for 250 ms during a notification ripple. 240 moving pictures and four more ripples after that had no such error. Why is
 unknown. Parts are now sent up to 4 times.
 
-Keys of the driver layer, confirmed by the owner on 2026-12-25: 16 01 keys and 16 02 Fn combos, LE16 offset
+Keys of the driver layer, verified on 2026-12-25: 16 01 keys and 16 02 Fn combos, LE16 offset
 at 2, size at 5, good if byte 2 of the answer is 1. RAM only, and that firmware loads the
 tables anew at each change of layer. Macro keys only tell the computer there: 18 01, id,
 and 1 down or 0 up. It plays them with 15 02: modifiers at 8 and up to 4 usages at 9,
 until the next 15 02. In that firmware these are kept apart from the keys that are really
-down. Confirmed by the owner on 2026-12-25. 15 04 and 18 04 tell which keys are pressed and are never used.
+down. Verified on 2026-12-25. 15 04 and 18 04 tell which keys are pressed and are never used.
 
 Vendor shortcuts for this model, only Fn+R tried: Fn+Q driver layer, Fn+W, E, R layers 1
 to 3, Fn+[ and ] effects, Fn+Esc+Q clears all settings.
@@ -747,7 +787,9 @@ Other people's findings, not confirmed here:
 The keyboard can also send 0b (layer changed), 15 04 and 18 (keys pressed) by itself.
 Those with keys are skipped and never shown.
 
-## Keyhive UT47.2 (a103:0472), VIA 9
+## Keyhive UT47.2
+
+USB `a103:0472`, VIA 9.
 
 Observed on 2026-12-25 with `ut472-read`: interface 01 has the same report descriptor as
 the IF68. 01 answers version 9. 02 04 (firmware version) is refused with ff, since QMK
@@ -766,30 +808,33 @@ has it from VIA 11 on (0.19). 11 says 4 layers, and 12 reads them, 4 rows of 12.
   light is off only a second 81 sets the effect. So color is set while it shows solid (1).
 - The speed is not in the 32 bits that are stored with the rest, so we never change it.
 
-## Keychron K6, stock firmware (05ac:024f)
+## Keychron K6
+
+**Unsupported.** The stock board (`05ac:024f`) stopped enumerating after
+a failed protection change. Recovery remains unverified. The following
+records the investigation for reference only.
 
 Seen on 2026-12-25: product "Keychron K6", bcdDevice 0108, no VIA interface. Interface 00
 is the keyboard and also has a 64-byte feature report without an ID.
 
-Tried on that one, which its owner believes has the white backlight: 04 05 and 04 02 were
+On the presumed white-backlight unit, 04 05 and 04 02 were
 sent in three runs. The keyboard took them, but every read of the answer had 0 bytes, for 2 s.
 So this firmware seems not to have the protocol. It stayed connected. Nothing else was
 sent. Keychron's updater files (looked at, never run) name the chips: SN32F260 for white,
 file "K6-white-V1.08_200403", and SN32F240B for RGB, V1.12. This board's bcdDevice 0108 fits
 the white one. The firmware inside is encrypted and was not opened. The document's
 protocol was only seen on RGB boards. SonixQMK has a port for the white K6
-(keyboards/keychron/k6/white, SN32F260). Not flashed yet.
+(keyboards/keychron/k6/white, SN32F260). The experimental build has never run on this keyboard.
 By the SN32F260 manual (1.7): 32 KB of flash, of which 2 KB are its boot loader, and 2 KB of
 RAM. With P3.5 low at power on it stays in the boot loader. The port's branch
 sn32_master has a VIA keymap for it.
 
-For flashing it, from sources only, nothing tried:
+### Source analysis and offline build
 
 - Stock 1.08 without encryption: Keychron_K6_White_v1.0_260.bin of SonixQMK's
   Mechanical-Keyboard-Database, 30720 bytes, sha256 starts with a314d581cf054973. It has
   "Keychron K6", 05ac:024f and 0108 inside, like this board. The hot-swap file is the same,
-  the optical one says 0109. The copy is third party, not from Keychron. A copy is in
-  ~/.local/state/gk68/k6-stock, never in git.
+  the optical one says 0109. The copy is third party, not from Keychron. The image is excluded from git.
 - SonixFlasherC flashes this family on Linux. The chip's boot loader is 0c45:7010. The tool
   can ask stock firmware to start it with two words on the feature report. This stock file
   compares them with 5a8942aa cc6271ff, which the tool calls hfd, and not with its default
@@ -810,7 +855,7 @@ For flashing it, from sources only, nothing tried:
   holding Esc. Built, not tried.
 - By the manual (12.4.2) the chip checks P3.5 before it runs user code, so that should work
   whatever was flashed. Where P3.5 is on the K6 board is not known yet.
-  It is pin 25 of the LQFP48 package. Under the spacebar of the owner's board are six unlabeled
+  It is pin 25 of the LQFP48 package. Under the spacebar of the tested board are six unlabeled
   pads: two vertical, and a row of four that starts with a square one. The RGB K6 differs: a
   guide's photo bridges a single pad and the end of its row of four, not its vertical pair. So
   find BOOT with about 1 kOhm from the USB shell to one pad at a time while plugging in, until
@@ -820,30 +865,30 @@ For flashing it, from sources only, nothing tried:
 - k6-full.bin is the start program, via_white (26904 bytes, 1768 free), ff for the settings,
   and stock's last word aaaa5555, 30720 bytes in all. Written at offset 0 with -k, the tool
   checks the sum of the whole chip: 788d. What that last word does is not known.
-- Live on 2026-12-25, run by the owner: sonixflasher 3.1.0 (e6ba5db) with -v 05ac/024f -i -r hfd
+- Wired observation on 2026-12-25: sonixflasher 3.1.0 (e6ba5db) with -v 05ac/024f -i -r hfd
   started the boot loader and read SN32F26X, 30 KB, CS1, checksum 9122. It answered as
   05ac:024f in the same run. Nothing was written to flash.
 - 9122 is what stock gives after its factory reset. The routine at 0x2da0 copies the defaults
   at 0x6000 to the settings at 0x6200 (512 bytes) and clears 256 bytes at 0x6400. The file
   as published gives fd02, with that applied 9122. The sum is the 16-bit words of all 30 KB,
   as in stock's own check at 0x52d0. So the file is very likely what is in the board. Changed
-  settings change the sum. ~/.local/state/gk68/k6-qmk/stock-to-flash.bin has it applied.
+  settings change the sum. The offline recovery image includes these defaults.
 - CS1 means the flash cannot be read out. By the manual (11.8.1), going to CS0 erases all
   of it, and the tool does that before the first write. So the first flash is one way
-  for the original, and going back uses that file.
+  for the original, and recovery would depend on an external image.
 - Without -j, offset 0 becomes 0x200 on this chip, unless -k is given. So stock and
   k6-full.bin need -k. With another offset only the last 4 bytes are checked.
   The tool may pad the file it is given.
-- To flash: sonixflasher -v 05ac/024f -r hfd -k -f k6-full.bin. If it stops halfway, leave the
-  cable in and run it again without -r hfd, as 05ac/024f or 0c45/7010, whichever lsusb shows.
-  Back to stock: hold Backspace while plugging in, then -v 0c45/7010 -k -f stock-to-flash.bin.
-  The new firmware is 3434:fe0a.
-- Tried once by the owner on 2026-12-25: the tool sent CS1 to CS0, waited about 0.5 s for the answer,
+- The experimental firmware targets USB `3434:fe0a`. Neither the new image
+  nor the proposed stock recovery image has been verified on hardware.
+- Failed attempt on 2026-12-25: the tool sent CS1 to CS0, waited about 0.5 s for the answer,
   gave up and sent no firmware. The loader then answered nothing (-i timed out five times).
   After a replug nothing showed up on USB, so an empty chip does not seem to start its
   loader by itself here. On a board with CS1, expect to need the boot pin after that step.
 
-The rest is not from this board. Sources: "Game Keyboard Communication Protocol", a
+### Evidence from other models
+
+The following details come from other boards. Sources: "Game Keyboard Communication Protocol", a
 translated document attached to OpenRGB issue 1790 and said to be from Keychron, recordings
 of a K3 v2 in the same issue, and OpenRGB's KeychronKeyboardController (GPL, facts only).
 

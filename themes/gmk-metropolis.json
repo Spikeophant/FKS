@@ -1,0 +1,21 @@
+{
+  "name": "GMK Metropolis",
+  "colors": {
+    "teal": "43D7B7",
+    "amber": "E6AF4C",
+    "red": "C94B2D"
+  },
+  "default": "teal",
+  "keys": {
+    "teal": ["Enter"],
+    "amber": [
+      "Tab", "Caps Lock", "Backspace",
+      "Insert", "Delete", "Page Up", "Page Down"
+    ],
+    "red": [
+      "Esc", "L Shift", "R Shift",
+      "L Ctrl", "L Super", "L Alt", "R Alt", "Fn", "R Ctrl",
+      "Up", "Down", "Left", "Right"
+    ]
+  }
+}

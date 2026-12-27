@@ -8,7 +8,7 @@ use crate::{Page, Result, hex};
 use std::io::{Error, Write as Out};
 use std::time::{Duration, Instant};
 
-/// The owner's GK64, model and firmware. Others are added once one was seen.
+/// Model and firmware pairs verified on hardware.
 const KNOWN: &[(u32, u32)] = &[(656801801, 0x90206410)];
 
 pub const LIGHTS: usize = 132;
@@ -327,8 +327,8 @@ pub fn with_lights<P: Port, O: Out>(
     // A key that is down during the switch could stay down, also the Enter that started this.
     pause(Duration::from_secs(3));
     let mut lights = Lights { dev, pause: &pause, shown: None, pinged: Instant::now(), missed: 0 };
-    // Dark at the end: the owner saw the last picture stay on, and a reactive effect
-    // may only redraw the keys that are pressed.
+    // Clear the last frame before leaving the driver layer. Reactive effects
+    // may redraw only the pressed keys, leaving stale colors elsewhere.
     let shown = lights.enter(out).and_then(|()| body(&mut lights, out)).and_then(|()| lights.show(&DARK));
     finish(dev, &pause, shown, out)
 }

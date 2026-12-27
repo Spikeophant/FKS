@@ -7,7 +7,7 @@ After=graphical-session.target
 ExecStart=%h/.local/bin/gk68-notify lights
 Restart=on-failure
 RestartSec=10
-# It gives the keyboard its own lighting back first.
+# Allow time to leave the driver layer and restore saved lighting.
 TimeoutStopSec=15
 
 [Install]

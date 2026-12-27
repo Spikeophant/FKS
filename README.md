@@ -1,16 +1,30 @@
-# GK68
+# GK68 · Linux keyboard configurator
 
-Linux tools for configuring the wired Skyloong GK68 (model 2967, USB revision
-`0x0405`) and Yunzii IF68. The Rust library owns keyboard I/O. The `gk68` CLI
-and optional `gk68-gui` window use its checked operations. The workspace also
-includes `gk68-notify` for the IF68 screen and an independent, read-only Python
-reference for the original GK68 capture.
+Configure four wired USB keyboards from a Linux desktop app or the command line.
+Use the IF68 screen as a system monitor, turn the GK64 into an audio spectrum
+display, or let the GK68 light up for messages from specific apps. These features
+work with the tested firmware. No firmware flash is required.
 
-[PROTOCOL.md](PROTOCOL.md) records wire formats, vendor evidence, wired
-observations and unresolved questions. Read it before changing transport code
-or interpreting captured fields.
+## Keyboard support
 
-## Build and install
+| Keyboard and USB ID | What you can configure | What the Linux tools add |
+| --- | --- | --- |
+| [Skyloong GK68 HE](#skyloong-gk68-he) · `3151:5030` | Profile keys, Windows and Mac Fn maps, per-key RGB, switch type, debounce, polling and sleep | Green message alerts with automatic lighting recovery, key chatter detection and offline snapshot comparisons |
+| [Semitek GK64](#semitek-gk64) · `1ea7:0907` | Save keys, Fn combos, macros and a theme on layer 3 | Music spectrum, notification ripples, a green Escape key for pending messages and per-key press counts |
+| [Yunzii IF68](#yunzii-if68) · `36b0:30ee` | VIA keys, knob actions, lighting and screen clock | A live clock, CPU and RAM graphs, and desktop notifications on the GIF page, or a message on the picture page |
+| [Keyhive UT47.2](#keyhive-ut472) · `a103:0472` | Four key layers and RGB lighting on VIA 9 | A visual editor for the older keycodes, with a typing check and undo for base-layer edits |
+
+**Check the variant before writing.** The GK68 HE is model 2967, USB revision
+`0405`. The tested Semitek GK64 is model `656801801`, firmware `90206410`.
+A matching product name or USB ID alone is insufficient. Other GK6X variants
+and the stock Keychron K6 are outside the supported set.
+
+Use **`gk68-gui`** to edit a layout, **`gk68`** to inspect a board or script
+supported settings, and **`gk68-notify`** for features that follow desktop
+events or audio. Live features need a running process. Saved settings such as
+the GK64 layer 3 keymap work after the app exits.
+
+## Quick start
 
 On Fedora, use a current stable Rust toolchain and the hidapi hidraw library
 (`libhidapi-hidraw.so.0`). Live operations require the matching wired keyboard.
@@ -18,11 +32,10 @@ The notification watcher also needs `busctl` and a desktop notification bus.
 
 ```fish
 cargo build --workspace --locked
-cargo run -p gk68-gui --locked
 ```
 
 For commands below, `gk68` and `gk68-notify` can be run from `target/debug/`
-after the workspace build. To install the binaries under `~/.local/bin`:
+after the workspace build. To install all three under `~/.local/bin`, run
 
 ```fish
 cargo install --locked --path . --root ~/.local
@@ -30,7 +43,7 @@ cargo install --locked --path gui --root ~/.local
 cargo install --locked --path notify --root ~/.local
 ```
 
-Install the udev rule for each board you use, reload rules, then reconnect it.
+Run only the install lines for your boards, reload the rules, then reconnect USB.
 The IF68 rule also covers its separate screen interface.
 
 ```fish
@@ -42,10 +55,49 @@ sudo udevadm control --reload-rules
 ```
 
 Close other configurators before live operations. Keep the keyboard connected
-and the process running until verification or undo finishes. Our IF68 programs
-coordinate through a lock; browser configurators do not participate.
+and the process running until verification or undo finishes. Avoid typing on
+the board during writes except when prompted to confirm typing.
+Browser configurators do not share the device locks used by these tools.
 
-## GK68
+Launch `gk68-gui` (or `target/debug/gk68-gui` from the checkout). If several
+boards are connected, the window shows one and lists the others. For a
+read-only first check, run the command for your board.
+
+| Board | Inspect | udev rule |
+| --- | --- | --- |
+| GK68 HE | `gk68 identity` | `70-gk68.rules` |
+| GK64 | `gk68 semitek-identity` | `70-semitek.rules` |
+| IF68 | `gk68 if68-read` | `70-if68.rules` |
+| UT47.2 | `gk68 ut472-read` | `70-ut472.rules` |
+
+The GUI includes CyberPastel. To add [GMK Metropolis](themes/gmk-metropolis.json),
+run the following from the checkout and restart the GUI.
+
+```fish
+install -Dm 0644 themes/gmk-metropolis.json ~/.config/gk68/themes/gmk-metropolis.json
+```
+
+## Skyloong GK68 HE
+
+### Message alerts
+
+Use `names` to find the app names, then stop it and substitute those names
+in `alert`. Both `alert-test` and `alert` write stored lighting settings.
+
+```fish
+gk68-notify names
+gk68-notify alert-test --write
+gk68-notify alert 'Example' 'Another app'
+```
+
+The test lasts five seconds. An alert stays green until the last matching
+notification closes or expires after 15 minutes. Lighting that was off stays
+off. Manual lighting changes during an alert take precedence. After an
+interruption, the next start uses `~/.local/state/gk68/gk68-alert.json`
+to recover the previous lighting.
+
+This firmware ignored live RGB commands. Each alert uses two stored writes,
+so alerts start at least 30 seconds apart. Flash wear is unknown.
 
 ### Inspect and preview
 
@@ -76,8 +128,7 @@ gk68 theme themes/cyberpastel.json --slot 4
 
 ### Configure and recover
 
-The window provides key, Fn, lighting, theme and settings controls. It shows the keyboard
-that is plugged in. With several, it stays on one and names the others. The CLI
+The CLI
 examples below write to the keyboard. Setters save recovery data under
 `$XDG_STATE_HOME/gk68` or `~/.local/state/gk68` and print the corresponding
 restore command where applicable. Use the file printed by the setter.
@@ -90,9 +141,13 @@ restore command where applicable. Use the file printed by the setter.
 | Windows Fn map | `gk68 fn-set up=pageup` | `gk68 fn-restore FILE` |
 | Mac Fn map | `gk68 fn-set --mac up=pageup` | `gk68 fn-restore FILE` |
 | Active profile | `gk68 profile-set 2` | `gk68 profile-set 1` if 1 was active |
-| Switch type | `gk68 switch-all mechanical` or `gk68 switch-all magnetic` | `gk68 switch-restore FILE` |
+| Switch type (all keys) | `gk68 switch-all mechanical` or `gk68 switch-all magnetic` | Reapply the previous uniform type with `switch-all` |
 | Debounce | `gk68 debounce-set 5` | `gk68 debounce-restore FILE` |
 | Other settings | `gk68 option-set polling 4000` | `gk68 option-restore FILE` |
+
+Avoid changing a mixed switch table. The CLI cannot reconstruct it.
+The retired single-key `switch-set` affected unrelated keys, and
+`switch-restore` only accepts that older command’s backup.
 
 GK68 keymaps are per profile. The CLI changes keys on the active profile only.
 Enter and Fn are locked. Fn maps, lighting and settings are shared across
@@ -131,17 +186,59 @@ gk68 rgb-test backups/rgb-original.json --write
 
 The profile test switches to profile 2 and returns to profile 1. If interrupted,
 `gk68 profile-home` returns to profile 1. The RGB test requires lighting on.
-Macro writes remain parked because the board ignored the tested formats.
+The board ignored macro writes, so GK68 macro editing is unsupported.
 `macro-test` is not a general macro editor.
 
 `rgb-paint cyberpastel --write` and `rgb-paint dazzle --write` replace saved
 colors across color-capable effects. Only the currently displayed effect can
-be backed up. Obtain the owner's approval before using either command.
+be backed up. Use these only if you can lose the other saved colors.
+
+## Semitek GK64
+
+### Live lighting and temporary keymaps
+
+```fish
+gk68-notify lights
+gk68-notify lights themes/gmk-metropolis.json --keys layers/gk64-example.json --music
+```
+
+Run one example at a time. The first uses CyberPastel. Each desktop message
+sends a ripple across the keys and Escape stays green until all messages are
+dismissed. The effect ignores message text. With `--music`, the keys show
+the audio output spectrum and return to the theme after three seconds of
+silence. Install `pulseaudio-utils` for `parec`, which monitors playback.
+
+Live lighting uses the driver layer. While active, it bypasses saved layer
+mappings. Use `--keys` with a [layer file](layers/gk64-example.json) for
+temporary keys, Fn combos and macros. Stop with Ctrl+C to return to the
+base layer and saved lighting.
+
+The included user service starts the default theme at login.
+
+```fish
+install -Dm 0644 gk68-lights.service ~/.config/systemd/user/gk68-lights.service
+systemctl --user daemon-reload
+systemctl --user enable --now gk68-lights
+```
+
+### Saved layer and key counts
+
+Use `gk68 semitek-counts` or the GUI to see how often each key was pressed.
+In the GUI, save a theme, keys, Fn combos and macros to layer 3. Fn+R
+toggles that layer. The base layer stays untouched.
+
+**Saving replaces the affected layer 3 data.** There is no known way to
+read the previous contents. The GUI and `semitek-keys`, `semitek-fn` and
+`semitek-layer` remember their writes in
+`~/.local/state/gk68/semitek-layer3.json`. This local record can be stale
+after using another configurator or connecting a different GK64. It contains
+plaintext macros. Keep it private. Put your own layer files in
+`~/.config/gk68/layers`.
 
 ## Yunzii IF68
 
 With the IF68 plugged in, use the window to edit keys, the knob and lighting over VIA.
-The writer saves the affected state, reads it back and undoes mismatches.
+The GUI saves the previous state, verifies the result and undoes mismatches.
 Typing-layer changes require a typed confirmation. Enter and Fn remain locked.
 Close VIA in the browser first.
 
@@ -157,29 +254,33 @@ lists what appears. The vendor tool has no known close request.
 
 ### Screen content and notifications
 
-The screen can show pictures (Fn+O) and GIFs (Fn+P). Screen content cannot be
-backed up with these tools. Uploads replace existing content, and pictures
-may turn white during replacement. If the screen hangs, unplug USB and switch
-the battery off for 10 seconds.
+Press **Fn+P** for the dashboard or **Fn+O** for picture messages.
+The screen returns to its previous page after an upload. Try both layouts
+offline first. These commands create new 200 × 480 PPM files.
 
 ```fish
 gk68-notify preview message.ppm 'Example' 'Build finished' 'All checks passed'
 gk68-notify preview-page page.ppm 'Example' 'Build finished' 'All checks passed'
-gk68-notify send 'Example' 'Build finished' 'All checks passed'
-gk68-notify names
-gk68-notify watch
-gk68-notify page
 ```
 
-Previews create new PPM files without connecting to the keyboard. `send`
-replaces the first picture. `watch` forwards desktop notifications to that
-picture. `page` replaces GIF content with a live page showing time, system load
-and the latest notification. Add app names after `watch` or `page` to filter
-notifications. By default both forward all apps. Message text is not logged.
-On the page, a notification goes away once it is dismissed or closed by its app,
-or after 15 minutes. The one before it then shows again, if still open.
-The live page steps aside when another project program needs the IF68. Only one
-`page` or `watch` can run at a time.
+**Uploads overwrite screen content without a backup.** Writing picture 1
+has also turned other slots white. If the display hangs, unplug USB and
+switch the battery off for 10 seconds.
+
+| Command | Result |
+| --- | --- |
+| `gk68-notify names` | List app names as notifications arrive. Stop with Ctrl+C. |
+| `gk68-notify page` | Replace GIFs with a clock, CPU and RAM graphs, and the latest notification. |
+| `gk68-notify watch` | Forward desktop notifications to the first picture. |
+| `gk68-notify send 'Example' 'Build finished' 'All checks passed'` | Replace the first picture with a single message. |
+
+By default `page` and `watch` forward **all apps**, so private messages can
+appear on the screen. To filter them, supply the names reported by `names`,
+for example `gk68-notify page 'Example'`. Message text is never logged.
+
+The dashboard removes a message when dismissed, closed by its app or after
+15 minutes. The previous open message then reappears. Only one `page` or
+`watch` process can run at a time. The dashboard yields to the CLI and GUI.
 
 To start the live page at login, install the user service. For `watch` instead,
 change its `ExecStart` to `%h/.local/bin/gk68-notify watch` in a user service
@@ -191,52 +292,11 @@ systemctl --user daemon-reload
 systemctl --user enable --now gk68-notify
 ```
 
-### Message alerts on the GK68 HE
+Emoji rendering requires a monochrome emoji font. Allow an in-progress
+upload to finish when stopping the service.
 
-```fish
-gk68-notify names
-gk68-notify alert-test --write
-gk68-notify alert 'Example' 'Another app'
-```
-
-`names` prints the names of apps as they notify. `alert-test` turns the keyboard green
-for 5 seconds and puts the lighting back. `alert` turns it green when one of the named apps
-sends a message, until all of them are dismissed or closed, or after 15 minutes. Then the
-lighting from before is back. At least one app must be named. More messages meanwhile change nothing,
-and two alerts begin at least 30 seconds apart, since each one changes the stored lighting
-twice and it is not known if that wears the memory. If the lighting is off, it stays off. If you change the
-lighting during an alert, your change stays. The lighting from before is kept in
-`~/.local/state/gk68/gk68-alert.json` meanwhile. If the keyboard was unplugged or the
-program was killed, the next start puts it back.
-
-### GK64 (Semitek, 1ea7:0907)
-
-With the GK64 plugged in, use the window to put keys, Fn combos, macros and a theme on layer 3, and to
-see how often each key was pressed. Fn+R changes to layer 3 and back. The base layer is
-never written. The keyboard cannot tell what a layer holds, so what was stored is kept in
-`~/.local/state/gk68/semitek-layer3.json`, also by the `semitek-keys`, `semitek-fn` and
-`semitek-layer` commands. That file has the macros in plain text and only you can read it.
-Layer files like `layers/gk64-example.json` go in `~/.config/gk68/layers`.
-
-`gk68-notify lights [THEME_FILE]` keeps a theme on the keyboard while it runs,
-CyberPastel if no file is named. A message from any app sends a ripple over the
-keyboard, and Escape stays green until all are dismissed. What they say is not used.
-Keys stored on the keyboard's own layers do not work meanwhile. Add `--keys LAYER_FILE`
-to use the keys, Fn combos and macros of a file like `layers/gk64-example.json`. With
-`--music`, bars show what the computer plays, and the theme is back after 3 s of silence.
-That needs parec from pulseaudio-utils. It listens to the output, not to a microphone.
-The lighting saved on the keyboard is not changed and
-comes back when it stops, on the base layer. To start it at login:
-
-```fish
-install -Dm 0755 target/debug/gk68-notify ~/.local/bin/gk68-notify
-install -Dm 0644 gk68-lights.service ~/.config/systemd/user/gk68-lights.service
-systemctl --user daemon-reload
-systemctl --user enable --now gk68-lights
-```
-
-Emoji rendering requires a monochrome emoji font. The screen writer finishes
-an in-progress upload before stopping.
+**Known issue:** the IF68's key lighting may stop animating while the live
+page runs. In a wired test, the configured effect resumed after the page stopped.
 
 ### Screen experiments
 
@@ -253,6 +313,18 @@ gk68 if68-erase-test --write
 The live test sends a counter while the GIF plays. The switch and erase tests
 exercise switching between two pages and replacing one while the other shows.
 See [PROTOCOL.md](PROTOCOL.md) for the observed limits.
+
+## Keyhive UT47.2
+
+Use the GUI to edit the Base, Right, Left and Tab layers and adjust lighting
+brightness, effect and color. Shift/Enter and both layer keys stay locked.
+The firmware uses older VIA keycodes and does not store animation speed.
+Lighting changes worked in wired tests. Persistence after reconnecting
+remains unverified.
+
+`gk68 ut472-read` inspects the layout. For a hardware check,
+`gk68 ut472-test --write` makes temporary changes and attempts to undo them.
+Use `gk68 ut472-restore FILE` with the backup it prints.
 
 ## Python reference
 
@@ -276,7 +348,14 @@ python3 gk68.py snapshot backups/python.json
 - Restore coverage varies by setting. Never use a snapshot as hardware command
   bytes or assume a successful read proves recovery.
 
-## Offline verification
+## Contributing
+
+See the [hardware test record](HANDOFF.md) for verified behavior and open
+questions. Read the [protocol notes](PROTOCOL.md) before interpreting fields
+or changing transport code. The Rust library owns all keyboard I/O for the
+CLI and GUI. [Agent instructions](AGENTS.md) cover live test authorization.
+
+### Offline verification
 
 ```fish
 cargo test --workspace --locked

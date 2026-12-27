@@ -1,5 +1,5 @@
-//! Keeps a theme on the lights of a Semitek keyboard, such as the GK64, and shows
-//! on it that a message came. What a message says is not used.
+//! Render a live GK64 theme with optional audio bars and notification ripples.
+//! Ripples use notification events without displaying message text.
 use crate::music::Music;
 use crate::page::Notes;
 use crate::watch::Event;

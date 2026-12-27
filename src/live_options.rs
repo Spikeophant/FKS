@@ -545,7 +545,7 @@ mod tests {
         page
     }
 
-    /// What the owner's board reported on 2026-12-24.
+    /// Values observed on the wired GK68 on 2026-12-24.
     fn sim() -> Sim {
         let sleep = [0x78, 0, 0x78, 0, 0x90, 6, 0x90, 6];
         let registers = vec![

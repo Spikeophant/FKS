@@ -142,7 +142,7 @@ pub struct Device {
     ptr: *mut c_void,
     /// Macro keys that went down while waiting for something else.
     macros: VecDeque<u8>,
-    /// Held while the keyboard is in use, so our programs take turns.
+    /// Holds the advisory lock for the lifetime of the device.
     _turn: std::fs::File,
 }
 
@@ -158,7 +158,7 @@ pub fn attached() -> bool {
     find(&SEMITEK).is_ok()
 }
 
-/// Whether another program of ours waits for the keyboard.
+/// Whether another client is waiting for the keyboard.
 fn is_wanted() -> bool {
     state_dir().is_ok_and(|dir| crate::waits(&dir.join("semitek.lock")))
 }

@@ -1,5 +1,5 @@
 //! The keys of the GK64, by light, with what they send as in crate::layout. Found
-//! with semitek-map on the owner's board on 2026-12-25.
+//! with semitek-map on the tested GK64 on 2026-12-25.
 use super::light::{DARK, Picture};
 use crate::layout::BASE;
 use crate::rgb::for_leds;

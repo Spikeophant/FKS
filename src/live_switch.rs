@@ -1,4 +1,4 @@
-//! Stored switch types: the I key alone, or all 67 keys at once.
+//! Stored switch types for all 67 keys. The retired single-key path changed unrelated slots.
 //! A change to mechanical is undone unless the user shows the keys still type.
 use crate::live::Port;
 use crate::snapshot::{Header, parse_page};
@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use std::io::{Error, Write};
 use std::time::Duration;
 
-/// Matrix slot of the I key, the only one approved.
+/// Matrix slot used by the retired single-key experiment.
 const SLOT: usize = 50;
 /// Slots that can hold a key. The last two stayed 0 on the real board.
 const SLOTS: usize = 126;

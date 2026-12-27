@@ -160,7 +160,7 @@ impl<'a> Alerts<'a> {
     }
 }
 
-/// Before the program ends. What cannot be put back now is at the next start.
+/// Restore the lighting on shutdown. Retry incomplete recovery at the next start.
 pub fn leave(board: &mut impl Board, sleep: impl Fn(Duration), out: &mut impl Write) -> Result<()> {
     let mut last = Ok(());
     for wait in [0, 1, 2] {

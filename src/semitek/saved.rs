@@ -1,6 +1,6 @@
-//! Lighting that is stored in the keyboard and works without a program. Only
-//! layer 3 (Fn+R) for now. There is no way to read a layer, so what it held is lost.
-//! The owner approved that on 2026-12-25. The format is from GK6X and GK61-RGB-Software
+//! Persistent lighting for layer 3 (Fn+R). Saving overwrites the previous
+//! lighting because the keyboard has no known layer readback command.
+//! The format comes from GK6X and GK61-RGB-Software
 //! (MIT), and facts from GK64-RGB, which was tested on another GK64.
 use super::light::{LIGHTS, Picture, Port, Write, finish, known};
 use crate::{Result, hex};

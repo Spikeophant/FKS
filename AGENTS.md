@@ -1,9 +1,44 @@
-# GK68
+# Contributor and agent instructions
 
 Rust is the primary CLI. Keep gk68.py as an independent Python hidapi reference.
 Read PROTOCOL.md before changing transport or interpreting any field. Update it
 with evidence, distinguishing vendor code from actual wired observations.
 
+See [README.md](README.md) for supported hardware and [HANDOFF.md](HANDOFF.md)
+for the test record. Standing approvals below govern development. Check the
+live-run rules separately before touching any connected keyboard.
+
+## Shared safety rules
+
+- Only keyboards that can be programmed are supported, as the owner decided on 2026-12-25. No
+  remapping on the computer instead.
+- Match the exact USB interface and feature descriptor. Confirm identity before
+  settings reads. Never select by hidraw number alone.
+- Keep original captures private, immutable by convention and outside git.
+  The partial snapshot does not authorize edits. Before future writes, verify
+  backup coverage and recovery for the affected state.
+- Test offline first with cargo test --locked. Keep live tests separate. Close
+  other configurators during captures. No concurrent device requests.
+- Files in git say "the owner", never a name. No emails, machine names, home paths or
+  personal circumstances either. That goes for docs, comments, fixtures and commit messages.
+- Never flash, enter bootloader, reset, erase, pair, calibrate (1c, 1e), probe
+  unknown opcodes or replay browser initialization. No raw command console.
+- Write values come from typed arguments, choices from the GUI's fixed action
+  list, theme files, vendor defaults, or
+  intact files our own commands saved from a live read of this model and
+  firmware. Snapshots never supply them.
+
+## Live runs and new setters
+
+- Agents may run the checked write commands on any supported board, since 2026-12-25, once
+  the person at that board confirms the run. The reason: someone typing on a board while it
+  is being written could break it, and that goes for every contributor. So a yes means hands
+  off that board until the agent says it is done. Ask with the board, the exact command,
+  what it changes and how it is undone, and ask them to use another keyboard meanwhile. If
+  the yes was typed on that board, start with a 5 s wait. Say when it is done. One yes is for
+  one run. On the owner's Semitek GK64 the older rule stays: say so before each run, while
+  the owner keeps their hands off it. A phrase that confirms the typing layers is typed by
+  that person, never by an agent. Agents do not flash, and all shared safety rules still apply.
 - Standing approval from the owner on 2026-12-23: a new setter needs no separate
   approval if all of this holds. Otherwise ask first.
   - It is an ordinary, reversible setting (lighting, keys, Fn, macros, switch
@@ -19,21 +54,9 @@ with evidence, distinguishing vendor code from actual wired observations.
   - The first live write of a new opcode goes to an unused layer or slot, or
     the smallest change possible, and is undone.
   - The handoff names the new opcode, what it can change and what is unknown.
-- Agents may run our checked write commands on any supported board, since 2026-12-25, once
-  the person at that board confirms the run. The reason: someone typing on a board while it
-  is being written could break it, and that goes for every contributor. So a yes means hands
-  off that board until the agent says it is done. Ask with the board, the exact command,
-  what it changes and how it is undone, and ask them to use another keyboard meanwhile. If
-  the yes was typed on that board, start with a 5 s wait. Say when it is done. One yes is for
-  one run. On the owner's Semitek GK64 the older rule stays: say so before each run, while
-  the owner keeps their hands off it. A phrase that confirms the typing layers is typed by
-  that person, never by an agent. Agents do not flash, and the never list below still holds.
-- Never flash, enter bootloader, reset, erase, pair, calibrate (1c, 1e), probe
-  unknown opcodes or replay browser initialization. No raw command console.
-- Write values come from typed arguments, choices from the GUI's fixed action
-  list, theme files, vendor defaults, or
-  intact files our own commands saved from a live read of this model and
-  firmware. Snapshots never supply them.
+
+## Skyloong GK68 HE
+
 - Current limits: 0c writes picture slot 4 only. 0a writes single keys on
   the layer of the active profile, never on an inactive one: that copies the whole
   active layer over it. The active profile is checked before every key frame.
@@ -53,6 +76,9 @@ with evidence, distinguishing vendor code from actual wired observations.
   that already hold data are not ours to overwrite without asking the owner.
 - Approved exception, 2026-12-24: rgb-paint may replace the saved color of all
   effects, though only the one showing can be backed up. It must ask first.
+
+## VIA keyboards
+
 - The Yunzii IF68 (src/via.rs, src/if68.rs) changes over VIA only, through
   src/live_via.rs. Approved by the owner on 2026-12-24 for lighting, keys and the
   knob under the GK68 rules: backup, full read back, undo, a typed phrase for
@@ -64,14 +90,9 @@ with evidence, distinguishing vendor code from actual wired observations.
   under the IF68 rules and through src/live_via.rs. Shift/Enter and both layer keys are
   locked. Live writes as above, ut472-test first. Never assign 5c00 (bootloader) or
   5cda to 5cdf (the EEPROM reset is there) in its old numbering.
-- Only keyboards that can be programmed are supported, as the owner decided on 2026-12-25. No
-  remapping on the computer instead.
-- Keychron K6 with white lights (SN32F260): its stock firmware cannot be programmed, so do
-  not send it anything more. The owner wants to flash it, first with SonixQMK and VIA, maybe
-  later with firmware of our own (2026-12-25). It is a spare, used by cable only. This is
-  an exception to "never flash" for this one board. Agents only build and check files.
-  The owner runs each flash, and dropped the condition of a tested way back that
-  day, since it is a spare that can be opened.
+
+### IF68 screen
+
 - IF68 screen (src/screen.rs): aa e2 (ask) and aa e0 (open) worked live on
   2026-12-24. aa 10, 17 and 11 set its clock, which passed live too. The owner allowed
   replacing its pictures and GIFs without a backup on 2026-12-24, and does not
@@ -80,6 +101,9 @@ with evidence, distinguishing vendor code from actual wired observations.
   on 2026-12-24, also sending 19 while the GIF plays.
   Send 14 only at address 0, keep each erase under about 5 s, and never send 19
   after 1b: each of these froze a QK108.
+
+## Semitek GK64
+
 - Semitek GK6X (1ea7:0907, src/semitek.rs), starting with the owner's old GK64. It
   is identified, and semitek-light-test (0b 01, 0b 05, 0c, 17, 1a) lights one key on the
   driver layer, accepted live on 2026-12-25. gk68-notify lights keeps a
@@ -93,7 +117,8 @@ with evidence, distinguishing vendor code from actual wired observations.
   and plays macros there (15 02) when 18 01 names one of ours. Other 15 and 18 are ignored.
   The window does the same through
   semitek::remap::save and semitek::saved::save. What layer 3 holds is only known from
-  src/semitek/layer.rs, a private file with macros in it: never print it.
+  the private state file managed by `src/semitek/layer.rs`. It contains macros.
+  Never print it.
   Never send 04 02 or 04 04, they clear counters. Key press packets (15, 18) are never
   shown. The owner approved on 2026-12-25 writing the saved
   layers of the GK64 without a backup, since no way to read them is known. The
@@ -101,17 +126,22 @@ with evidence, distinguishing vendor code from actual wired observations.
   and firmware, Enter and Fn locked. Try the driver layer first. Never send 03, it
   restarts the keyboard, also into its bootloader. Do not copy GK6X's Build/Data,
   it is proprietary.
-- gk68-notify forwards every app unless some are named, as the owner decided. It
-  never prints or logs message text. Our programs take turns on the IF68 through a lock file.
-- Match the exact USB interface and feature descriptor. Confirm identity before
-  settings reads. Never select by hidraw number alone.
-- Keep original captures private, immutable by convention and outside git.
-  The partial snapshot does not authorize edits. Before future writes, verify
-  backup coverage and recovery for the affected state.
-- Test offline first with cargo test --locked. Keep live tests separate. Close
-  other configurators during captures. No concurrent device requests.
-- Files in git say "the owner", never a name. No emails, machine names, home paths or
-  personal circumstances either. That goes for docs, comments, fixtures and commit messages.
+
+## Unsupported Keychron K6
+
+- Do not send further commands to the stock white-backlight K6 (SN32F260).
+  The 2026-12-25 exception applies only to this board. The owner accepted
+  the risk of proceeding without a tested recovery path and performs every
+  flash. Agents may only build and check files.
+
+## Notifications
+
+- IF68 `watch` and `page` forward all apps unless filtered. GK68 `alert` requires
+  explicit app names. `gk68-notify` never prints or logs message text.
+  Serialize IF68 access through the shared lock file.
+
+## Implementation and review
+
 - Review and stage changes. The owner authors commits. The library holds
   everything that touches the keyboard. The CLI and gui/ (iced) are front ends
   that only call its checked functions. Keep raw sending private to it. Use the

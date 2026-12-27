@@ -7,7 +7,7 @@ After=graphical-session.target
 ExecStart=%h/.local/bin/gk68-notify page
 Restart=on-failure
 RestartSec=10
-# It leaves a still copy of the page on the screen first.
+# Allow time to finish the upload and leave a still frame on the screen.
 TimeoutStopSec=30
 
 [Install]

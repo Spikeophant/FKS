@@ -104,7 +104,7 @@ unsafe extern "C" {
     fn hid_get_feature_report(dev: *mut c_void, buf: *mut u8, len: usize) -> c_int;
 }
 
-/// The file is a lock, so our programs take turns.
+/// The file holds the device lock for the lifetime of the HID handle.
 pub struct Device(*mut c_void, #[allow(dead_code)] fs::File);
 impl Drop for Device {
     fn drop(&mut self) {
@@ -278,9 +278,8 @@ fn state_dir() -> Result<PathBuf> {
     Ok(dir)
 }
 
-/// Waits until no other program of ours uses the keyboard. Others, such as a
-/// browser, do not know about this. Dropping the file gives it back. While it
-/// waits, the one that has it can see so with `waits`.
+/// Acquire the advisory lock until the returned file is dropped. The holder
+/// can detect a waiting client with `waits`. Browser configurators ignore this lock.
 fn take_turn(path: &std::path::Path, wait: Duration) -> Result<fs::File> {
     let file = OpenOptions::new().write(true).create(true).truncate(false).mode(0o600).open(path)?;
     let end = std::time::Instant::now() + wait;
@@ -346,7 +345,7 @@ fn waits(path: &std::path::Path) -> bool {
     open_sign(path).is_ok_and(|sign| matches!(sign.try_lock(), Err(fs::TryLockError::WouldBlock)))
 }
 
-/// Whether another program of ours waits for the IF68.
+/// Whether another client is waiting for the IF68.
 fn is_wanted() -> bool {
     state_dir().is_ok_and(|dir| waits(&dir.join("if68.lock")))
 }

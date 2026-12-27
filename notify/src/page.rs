@@ -1,4 +1,4 @@
-//! A page with the time, the load of the computer and the latest message.
+//! IF68 dashboard with a clock, CPU and memory graphs, and the latest notification.
 use crate::card::{Canvas, INK, MARGIN, Message, PURPLE, tidy};
 use crate::watch::{Call, Event, wanted};
 use cosmic_text::FontSystem;

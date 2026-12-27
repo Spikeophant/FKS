@@ -420,7 +420,7 @@ mod tests {
                 Frame::new(*v).unwrap();
             }
         }
-        // Raindrop is orchid, as the owner has it.
+        // Expect orchid for the Raindrop effect.
         let steps = Paint::CyberPastel.steps(NOW, by_id(6)).unwrap();
         assert_eq!(steps.last().unwrap().0, [6, 2, 4, 7, 0xff, 0x53, 0xf3]);
         let steps = Paint::Dazzle.steps(NOW, by_id(6)).unwrap();
