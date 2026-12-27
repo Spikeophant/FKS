@@ -1,11 +1,11 @@
 //! The page for what goes on while the app runs: the IF68 screen, the GK64 lights and
 //! the GK68 alerts. All is off at first, and each asks once before it starts.
-use crate::{App, ERROR, Keyboard, LILAC, MUTED, Message, ORCHID, SUCCESS, board};
-use crate::{card, chip_button, heading, hint, plain, primary};
+use crate::{App, BG, CYAN, EDGE, ERROR, Keyboard, LILAC, MUTED, Message, ORCHID, SUCCESS, board};
+use crate::{card, chip_button, heading, hint, panel, plain, primary, via};
 use gk68_live::{Apps, Job, Kind, Report, Status, Wish};
 use iced::futures::Stream;
 use iced::futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
-use iced::widget::{column, row, scrollable, text, text_input};
+use iced::widget::{center, column, container, opaque, row, scrollable, text, text_input};
 use iced::{Center, Color, Element, Task};
 use serde_json::{Value, json};
 use std::io::{Error, Write};
@@ -30,6 +30,17 @@ impl Mode {
             Mode::Page | Mode::Pictures => Kind::Screen,
             Mode::Lights => Kind::Lights,
             Mode::Alerts => Kind::Alerts,
+        }
+    }
+
+    /// The action that shows it on the screen of the IF68, and its name in the list of
+    /// actions. No request is known that would do the same.
+    fn action(self) -> Option<(u16, &'static str)> {
+        match self {
+            Mode::Page => Some((0x7e10, "Screen GIF")),
+            Mode::Pictures => Some((0x7e18, "Screen picture")),
+            // These switch the keyboard by themselves.
+            Mode::Lights | Mode::Alerts => None,
         }
     }
 
@@ -169,6 +180,8 @@ pub enum Edit {
     Turn(Kind, Option<Mode>),
     Agree,
     NotNow,
+    /// The keys to press were read.
+    GotIt,
     All(Kind),
     App(Kind, String),
     Typed(Kind, String),
@@ -190,6 +203,8 @@ pub struct Live {
     config: Config,
     /// Waits for a yes.
     asked: Option<Mode>,
+    /// Was just turned on, and needs a key pressed on the keyboard.
+    guide: Option<Mode>,
     status: [Status; 3],
     deaf: Option<String>,
     /// Apps that notified since the page was opened first.
@@ -208,6 +223,7 @@ impl Default for Live {
             open: false,
             config: Config::default(),
             asked: None,
+            guide: None,
             status: [const { Status::Off }; 3],
             deaf: None,
             seen: vec![],
@@ -286,14 +302,16 @@ impl Live {
         match edit {
             Edit::Open => {
                 self.open = !self.open;
-                self.asked = None;
+                (self.asked, self.guide) = (None, None);
             }
             Edit::Turn(kind, None) => {
                 self.config.on[index(kind)] = None;
-                self.asked = None;
+                (self.asked, self.guide) = (None, None);
             }
             Edit::Turn(kind, Some(mode)) => {
                 if self.config.agreed.contains(&mode) {
+                    self.asked = None;
+                    self.guide = Some(mode).filter(|mode| mode.action().is_some());
                     self.config.on[index(kind)] = Some(mode);
                 } else {
                     self.asked = Some(mode);
@@ -306,6 +324,11 @@ impl Live {
                 };
                 self.config.agreed.push(mode);
                 self.config.on[index(mode.kind())] = Some(mode);
+                self.guide = Some(mode).filter(|mode| mode.action().is_some());
+            }
+            Edit::GotIt => {
+                self.guide = None;
+                return false;
             }
             Edit::NotNow => {
                 self.asked = None;
@@ -530,6 +553,69 @@ pub fn view(app: &App) -> Element<'_, Message> {
     scrollable(page.padding(iced::Padding::ZERO.right(board::SCROLLBAR))).into()
 }
 
+/// How to get to a page on the screen of the IF68.
+#[derive(Debug, PartialEq)]
+enum Press {
+    This(String),
+    /// From the factory. The keys were not read.
+    Usually(&'static str),
+    /// No key does it. The action to put on one.
+    Nothing(&'static str),
+}
+
+fn press(app: &App, mode: Mode) -> Press {
+    let factory = if mode == Mode::Pictures { "Fn+O" } else { "Fn+P" };
+    let (Some((action, name)), Keyboard::If68, via::Status::Ready(state)) = (mode.action(), app.keyboard, &app.via) else {
+        return Press::Usually(factory);
+    };
+    let found = via::presses(&gk68::if68::IF68, state, action);
+    if found.is_empty() { Press::Nothing(name) } else { Press::This(found.join(" or ")) }
+}
+
+/// Over the page, once something was turned on that needs a key pressed.
+pub fn guide(app: &App) -> Option<Element<'_, Message>> {
+    let live = &app.live;
+    let mode = live.guide.filter(|mode| live.open && app.plugged.contains(&keyboard(mode.kind())))?;
+    let what = if mode == Mode::Pictures { "Message pictures are" } else { "The live page is" };
+    let status = &live.status[index(mode.kind())];
+    let title = match status {
+        Status::On | Status::Partly(_) => format!("{what} on"),
+        _ => format!("{what} turned on"),
+    };
+    let mut out = column![heading(title)];
+    out = match press(app, mode) {
+        Press::Nothing(name) => out.push(
+            text(format!(
+                "No key on your IF68 shows this page, and the app cannot switch the screen itself. Go back to the \
+                 keyboard, put \"{name}\" on a key, and press that key."
+            ))
+            .size(15),
+        ),
+        known => {
+            let (keys, sure) = match known {
+                Press::This(keys) => (keys, true),
+                Press::Usually(keys) => (keys.to_owned(), false),
+                Press::Nothing(_) => unreachable!("handled above"),
+            };
+            out.push(text("Now press this on the IF68 to see it:").size(15))
+                .push(text(keys).size(28).color(CYAN))
+                .push(hint("The app cannot switch the screen itself."))
+                .push((!sure).then(|| hint("That is the factory setting. Your keys could not be read just now.")))
+        }
+    };
+    if live.config.apps[index(mode.kind())].is_empty() {
+        out = out.push(text("No message shows up until you choose apps under \"Messages from\".").size(13).color(ORCHID));
+    }
+    let (color, state) = words(status, true);
+    let state = row![text("●").size(13).color(color), text(state).size(13).color(MUTED)].spacing(8).align_y(Center);
+    let window = container(out.push(state).push(primary("Got it", Message::Live(Edit::GotIt))).spacing(14))
+        .padding(24)
+        .max_width(480)
+        .style(|_| panel(EDGE));
+    let shade = Color { a: 0.75, ..BG };
+    Some(opaque(center(window).style(move |_| container::background(shade))))
+}
+
 fn title(kind: Kind) -> &'static str {
     match kind {
         Kind::Screen => "IF68 screen",
@@ -544,7 +630,7 @@ fn feature(app: &App, kind: Kind) -> Element<'_, Message> {
     let turn = |to| Message::Live(Edit::Turn(kind, to));
     let (about, choices): (_, &[(&str, Mode)]) = match kind {
         Kind::Screen => (
-            "The live page has a clock, processor and memory graphs, and the newest message, on Fn+P. Or every message as a picture, on Fn+O.",
+            "The live page has a clock, processor and memory graphs, and the newest message. Or every message fills the screen as a picture.",
             &[("Live page", Mode::Page), ("Messages as pictures", Mode::Pictures)],
         ),
         Kind::Lights => (
@@ -579,6 +665,14 @@ fn feature(app: &App, kind: Kind) -> Element<'_, Message> {
                 .spacing(10)
                 .align_y(Center),
         );
+    }
+    if let Some(mode) = on.filter(|mode| mode.action().is_some()) {
+        let words = match press(app, mode) {
+            Press::This(keys) => format!("To see it, press {keys} on the keyboard."),
+            Press::Usually(keys) => format!("To see it, press {keys} on the keyboard, unless you changed that key."),
+            Press::Nothing(name) => format!("No key shows it. Put \"{name}\" on a key of the keyboard first."),
+        };
+        out = out.push(text(words).size(13).color(CYAN));
     }
     if kind == Kind::Lights {
         out = out.push(lights(app));

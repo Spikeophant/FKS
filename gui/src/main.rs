@@ -995,7 +995,10 @@ impl App {
         if let (Some(result), None) = (&self.outcome, &self.job) {
             page = page.push(self.result(result, reading));
         }
-        container(page.push(body)).padding(24).width(Fill).height(Fill).into()
+        let page = container(page.push(body)).padding(24).width(Fill).height(Fill);
+        // Writing and the explanation of closing go first.
+        let guide = live::guide(self).filter(|_| self.job.is_none() && !self.explaining);
+        iced::widget::stack![page].push(guide).into()
     }
 
     fn result<'a>(&'a self, result: &'a Result<&str, String>, reading: bool) -> Element<'a, Message> {
@@ -1518,6 +1521,39 @@ mod tests {
         assert!(ui(&app).find("GK64 lights is on and waits for its keyboard.").is_ok());
         click(&mut app, "Turn off");
         assert!(!app.stays() && ui(&app).find("Turn off").is_err());
+    }
+
+    #[test]
+    fn the_if68_says_which_keys_show_its_page() {
+        let mut app = ready();
+        plug(&mut app, &[Keyboard::If68]);
+        let has = |app: &App, words: &str| ui(app).find(words).is_ok();
+        let _ = app.update(Message::Live(live::Edit::Open));
+        click(&mut app, "Live page");
+        assert!(!has(&app, "Got it"), "it is not on yet");
+        click(&mut app, "I understand, turn it on");
+        // The keys were not read yet.
+        assert!(has(&app, "Fn+P") && has(&app, "That is the factory setting. Your keys could not be read just now."));
+        // No key has the action, as the fixture has it.
+        let mut state = via_state();
+        let _ = app.update(Message::ViaLoaded(Ok(state.clone())));
+        assert!(!has(&app, "Fn+P"));
+        // On Fn+Q for Windows, and Fn+W for Mac.
+        (state.layers[0][17], state.layers[2][17]) = (0x14, 0x7e10);
+        (state.layers[1][18], state.layers[3][18]) = (0x1a, 0x7e10);
+        let _ = app.update(Message::ViaLoaded(Ok(state)));
+        assert!(has(&app, "Fn+Q or Fn+W"));
+        click(&mut app, "Got it");
+        assert!(!has(&app, "Got it") && has(&app, "To see it, press Fn+Q or Fn+W on the keyboard."));
+        // Turning it off closes the note too, and the GK64 needs none.
+        click(&mut app, "Live page");
+        assert!(has(&app, "Got it"));
+        let _ = app.update(Message::Live(live::Edit::Turn(gk68_live::Kind::Screen, None)));
+        assert!(!has(&app, "Got it"));
+        plug(&mut app, &[Keyboard::Gk64]);
+        click(&mut app, "On");
+        click(&mut app, "I understand, turn it on");
+        assert!(!has(&app, "Got it"));
     }
 
     #[test]
@@ -3153,6 +3189,14 @@ mod tests {
         draw(&app, "live-gk64");
         plug(&mut app, &[Keyboard::If68]);
         draw(&app, "live-if68");
+        let mut state = via_state();
+        (state.layers[0][26], state.layers[2][26]) = (0x13, 0x7e10);
+        let _ = app.update(Message::ViaLoaded(Ok(state)));
+        for edit in [live::Edit::Turn(gk68_live::Kind::Screen, Some(live::Mode::Page)), live::Edit::Agree] {
+            let _ = app.update(Message::Live(edit));
+        }
+        draw(&app, "live-guide");
+        let _ = app.update(Message::Live(live::Edit::Turn(gk68_live::Kind::Screen, None)));
         let _ = app.update(Message::Live(live::Edit::Open));
         plug(&mut app, &[Keyboard::If68]);
         let _ = app.update(Message::ViaLoaded(via::read(&gk68::if68::IF68).or_else(|_| Ok(via_state()))));

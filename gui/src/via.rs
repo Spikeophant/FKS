@@ -185,6 +185,29 @@ fn layer_name(board: &Board, n: usize) -> String {
     board.layers.get(n).map_or_else(|| format!("Layer {n}"), |name| (*name).into())
 }
 
+/// What to press for an action, as the keyboard is set up now. Layers 0 and 1 are for
+/// Windows and Mac, and 2 and 3 are what Fn does there.
+pub fn presses(board: &Board, state: &State, action: u16) -> Vec<String> {
+    let mut out = vec![];
+    for (n, layer) in state.layers.iter().enumerate() {
+        for &(row, col) in board.keys.iter().copied().flatten() {
+            if layer[index(board, (row, col))] != action {
+                continue;
+            }
+            let under = n.checked_sub(2).map(|base| state.layers[base][index(board, (row, col))]);
+            let press = match under {
+                Some(key) if key > 1 => format!("Fn+{}", board.name(key)),
+                Some(_) => format!("Fn and the key in row {}, column {}", row + 1, col + 1),
+                None => format!("the key in row {}, column {}", row + 1, col + 1),
+            };
+            if !out.contains(&press) {
+                out.push(press);
+            }
+        }
+    }
+    out
+}
+
 /// A key goes by what it sends now. One that sends nothing goes by its place.
 fn spot_name(board: &Board, state: &State, spot: Spot) -> String {
     let (layer, what) = match spot {

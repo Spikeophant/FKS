@@ -98,6 +98,10 @@ app remembers the choices in `~/.config/gk68/live.json` and starts them again wi
 | GK64 | A theme, ripples for messages, green Escape while one is unread, optional music spectrum, optional [layer file](layers/gk64-example.json) | Stores nothing. Saved layers do not work meanwhile |
 | GK68 HE | All keys green while a message is unread | Two stored writes for each alert, at least 30 seconds apart |
 
+The app switches the GK64 and GK68 by itself. The IF68 only changes pages from its own keys,
+so the app tells you what to press after you turn a page on. If you moved those keys, it
+names the ones your keyboard has now.
+
 **No app gets through until you choose it.** Apps that send a notification while the
 page is open are listed there, or add one by name. The IF68 and GK64 can also take
 all apps. The GK68 only takes named ones. Message text is never logged. A message
