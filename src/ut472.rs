@@ -7,9 +7,7 @@ use crate::via::{Board, DESC};
 pub const UT472: Board = Board {
     usb: Usb {
         name: "Keyhive UT47.2",
-        vendor: "a103",
-        id: "0472",
-        product: "UT47.2",
+        like: "ut472",
         interface: "01",
         descriptor: DESC,
     },

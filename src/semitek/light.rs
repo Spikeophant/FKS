@@ -8,9 +8,6 @@ use crate::{Page, Result, hex};
 use std::io::{Error, Write as Out};
 use std::time::{Duration, Instant};
 
-/// Model and firmware pairs verified on hardware.
-const KNOWN: &[(u32, u32)] = &[(656801801, 0x90206410)];
-
 pub const LIGHTS: usize = 132;
 /// Lights in one packet. The last one has 6.
 const PART: usize = 14;
@@ -471,12 +468,7 @@ pub fn stream(keys: &LiveKeys, next: impl FnMut() -> Next) -> Result<Ended> {
 
 pub(super) fn known(dev: &mut impl Port) -> Result<()> {
     let id = identify(dev)?;
-    if !KNOWN.contains(&(id.model, id.firmware)) {
-        return Err(Error::other(format!(
-            "Model {} with firmware {:08x} is not known, nothing was changed", id.model, id.firmware
-        )));
-    }
-    Ok(())
+    crate::boards::changeable(&super::SEMITEK, id.model, id.firmware)
 }
 
 /// Also after an error, since the switch may have worked anyway.

@@ -1,6 +1,7 @@
 //! Everything that talks to or interprets the GK68. The CLI and the GUI both
 //! use this. Raw sending stays private: callers can only pass checked frames.
 pub mod access;
+pub mod boards;
 pub mod chatter;
 pub mod decode;
 pub mod diff;
@@ -27,6 +28,7 @@ pub mod theme;
 pub mod ut472;
 pub mod via;
 use serde_json::{Value, json};
+use std::cell::Cell;
 use std::ffi::{CString, c_char, c_int, c_void};
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
@@ -40,21 +42,18 @@ const DESC: &[u8] = &[
     6, 255, 255, 9, 2, 161, 1, 9, 2, 21, 128, 37, 127, 149, 64, 117, 8, 177, 2, 192,
 ];
 
-/// What must match before a keyboard is opened.
+/// What must match before a keyboard is opened, along with a version in keyboards.json.
 pub struct Usb {
     pub name: &'static str,
-    pub vendor: &'static str,
-    pub id: &'static str,
-    pub product: &'static str,
+    /// What its versions in that file have as "like".
+    pub like: &'static str,
     pub interface: &'static str,
     pub descriptor: &'static [u8],
 }
 
 pub const GK68: Usb = Usb {
     name: "GK68",
-    vendor: "3151",
-    id: "5030",
-    product: "Skyloong Gaming Keyboard",
+    like: "gk68",
     interface: "02",
     descriptor: DESC,
 };
@@ -74,10 +73,7 @@ fn find(want: &Usb) -> Result<(String, PathBuf)> {
         let Some(usb) = interface.parent() else {
             continue;
         };
-        let attr = |key: &str| fs::read_to_string(usb.join(key)).unwrap_or_default();
-        if attr("idVendor").trim() == want.vendor
-            && attr("idProduct").trim() == want.id
-            && attr("product").trim() == want.product
+        if !boards::at(want, usb).is_empty()
             && fs::read_to_string(interface.join("bInterfaceNumber"))?.trim() == want.interface
             && fs::read(dev.join("report_descriptor"))? == want.descriptor
         {
@@ -107,11 +103,17 @@ unsafe extern "C" {
 }
 
 /// The file holds the device lock for the lifetime of the HID handle.
-pub struct Device(*mut c_void, #[allow(dead_code)] fs::File);
+pub struct Device {
+    ptr: *mut c_void,
+    _turn: fs::File,
+    pass: boards::Pass,
+    /// The model and firmware it answered with.
+    said: Cell<Option<(u32, u32)>>,
+}
 impl Drop for Device {
     fn drop(&mut self) {
         // Sole owner of a non-null handle from hid_open_path.
-        unsafe { hid_close(self.0) }
+        unsafe { hid_close(self.ptr) }
     }
 }
 
@@ -142,11 +144,15 @@ impl Device {
         if ptr.is_null() {
             return Err(io::Error::other("Cannot open the keyboard. Is access allowed? See the README"));
         }
-        let dev = Self(ptr, turn);
+        let dev = Self::with(ptr, turn, boards::Pass::to(&GK68, &found.1));
         if &discover()? != found {
             return Err(io::Error::other("Device changed during open"));
         }
         Ok(dev)
+    }
+
+    fn with(ptr: *mut c_void, turn: fs::File, pass: boards::Pass) -> Self {
+        Self { ptr, _turn: turn, pass, said: Cell::new(None) }
     }
 
     pub fn query(&self, header: [u8; 5]) -> Result<Page> {
@@ -155,15 +161,19 @@ impl Device {
         let delay = Duration::from_millis(10);
         std::thread::sleep(delay);
         // Handle stays open and both buffers span the full transfer.
-        if unsafe { hid_send_feature_report(self.0, request.as_ptr(), 65) } != 65 {
+        if unsafe { hid_send_feature_report(self.ptr, request.as_ptr(), 65) } != 65 {
             return Err(io::Error::other("Feature request failed"));
         }
         std::thread::sleep(delay);
-        if unsafe { hid_get_feature_report(self.0, reply.as_mut_ptr(), 65) } != 65 || reply[0] != 0
+        if unsafe { hid_get_feature_report(self.ptr, reply.as_mut_ptr(), 65) } != 65 || reply[0] != 0
         {
             return Err(io::Error::other("Invalid feature reply"));
         }
-        Ok(reply[1..].try_into().unwrap())
+        let page: Page = reply[1..].try_into().unwrap();
+        if header[0] == 0x8f {
+            self.said.set(numbers(&page));
+        }
+        Ok(page)
     }
 }
 
@@ -213,11 +223,13 @@ impl live::Port for Device {
 impl Device {
     /// Private to the setters above. Callers never supply raw bytes.
     fn send(&self, bytes: &Page) -> Result<()> {
+        // Every change asks for the model first.
+        self.pass.check(self.said.get())?;
         let mut request = [0u8; 65];
         request[1..].copy_from_slice(bytes);
         std::thread::sleep(Duration::from_millis(10));
         // Handle stays open and the buffer spans the full transfer.
-        if unsafe { hid_send_feature_report(self.0, request.as_ptr(), 65) } != 65 {
+        if unsafe { hid_send_feature_report(self.ptr, request.as_ptr(), 65) } != 65 {
             return Err(io::Error::other("Feature write failed"));
         }
         Ok(())
@@ -228,11 +240,21 @@ pub fn hex(data: &[u8]) -> String {
     data.iter().map(|b| format!("{b:02x}")).collect()
 }
 
+/// Model and firmware from the answer to 8f. None if it is something else, such as the
+/// request itself, which some keyboards return.
+pub(crate) fn numbers(page: &Page) -> Option<(u32, u32)> {
+    let model = u32::from_le_bytes(page[1..5].try_into().unwrap());
+    let firmware = u16::from_le_bytes([page[7], page[8]]);
+    (page[0] == 0x8f && model != 0).then_some((model, firmware.into()))
+}
+
+/// Only for versions in keyboards.json.
 pub fn identity(page: Page) -> Result<Value> {
-    if page[..5] != [0x8f, 0x97, 11, 0, 0] || page[7..9] != [5, 4] {
-        return Err(io::Error::other("Unexpected model or revision"));
+    let (model, firmware) = numbers(&page).ok_or_else(|| io::Error::other("The keyboard did not tell its model"))?;
+    if !boards::has(&GK68, model, firmware) {
+        return Err(io::Error::other(format!("Unexpected model {model} with firmware {firmware:04x}")));
     }
-    Ok(json!({"model_id":2967,"usb_version":1029,"identity_payload":hex(&page)}))
+    Ok(json!({"model_id":model,"usb_version":firmware,"identity_payload":hex(&page)}))
 }
 
 /// Reply to 94, documented only by the vendor's Dynamic RGB app.

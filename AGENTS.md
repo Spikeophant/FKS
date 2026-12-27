@@ -99,6 +99,16 @@ live-run rules separately before touching any connected keyboard.
   - Never the stock Keychron K6 below.
 - The code is src/report.rs and gui/src/report.rs. An answer does not make a board supported. Settings reads and writes stay blocked.
 
+## Other versions of supported boards
+
+- keyboards.json lists every version (src/boards.rs). An entry with `"tested": false` is only
+  read. The devices in the library refuse its changes, so do not add a way around them.
+- Agents may add an untested entry from a report. `tested` becomes true only after a person with
+  that version ran the tests in the README and showed the output.
+- `--untested` is for the person at that board. Agents use it only with their yes for that run,
+  as in the rules for live runs.
+- Entries are for the same keys and protocol. Never add 05ac, which the K6 has.
+
 ## VIA keyboards
 
 - The Yunzii IF68 (src/via.rs, src/if68.rs) changes over VIA only, through

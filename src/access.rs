@@ -1,6 +1,6 @@
 //! Lets the logged in user open the supported keyboards, with one udev rules file.
 //! Nothing here talks to a keyboard.
-use crate::{Usb, find};
+use crate::{Usb, boards, find};
 use std::ffi::{CString, c_char, c_int};
 use std::io::{Error, ErrorKind, Result};
 use std::path::Path;
@@ -10,12 +10,24 @@ use std::process::{Command, Stdio};
 pub const PATH: &str = "/etc/udev/rules.d/70-gk68-keyboards.rules";
 
 /// Every interface that the app opens.
-const ALL: [&Usb; 5] =
+pub(crate) const ALL: [&Usb; 5] =
     [&crate::GK68, &crate::if68::IF68.usb, &crate::screen::LCD, &crate::semitek::SEMITEK, &crate::ut472::UT472.usb];
 
 unsafe extern "C" {
     fn access(path: *const c_char, mode: c_int) -> c_int;
     fn getuid() -> u32;
+}
+
+/// Each version once, though some only differ in model or firmware.
+fn versions() -> Vec<(&'static Usb, &'static boards::Entry)> {
+    let mut out: Vec<(&Usb, &boards::Entry)> = vec![];
+    for (usb, new) in ALL.into_iter().flat_map(|usb| boards::of(usb).map(move |entry| (usb, entry))) {
+        let same = |old: &boards::Entry| (&old.vendor, &old.id, &old.product) == (&new.vendor, &new.id, &new.product);
+        if !out.iter().any(|(_, old)| same(old)) {
+            out.push((usb, new));
+        }
+    }
+    out
 }
 
 /// Whether it is plugged in, but only an administrator may open it. Does not open it.
@@ -51,10 +63,10 @@ pub fn rules(owner: Option<u32>) -> String {
          SUBSYSTEM!=\"hidraw\", GOTO=\"gk68_end\"\n\
          ATTRS{bInterfaceNumber}==\"?*\", ENV{.GK68_INTERFACE}=\"$attr{bInterfaceNumber}\"\n",
     );
-    for usb in ALL {
+    for (usb, version) in versions() {
         out += &format!(
             "ENV{{.GK68_INTERFACE}}==\"{}\", ATTRS{{idVendor}}==\"{}\", ATTRS{{idProduct}}==\"{}\", ATTRS{{product}}==\"{}\", {grant}\n",
-            usb.interface, usb.vendor, usb.id, usb.product
+            usb.interface, version.vendor, version.id, version.product
         );
     }
     out + "LABEL=\"gk68_end\"\n"
@@ -121,15 +133,15 @@ mod tests {
     fn each_interface_is_named_in_full() {
         let text = rules(Some(1234));
         let granting: Vec<_> = text.lines().filter(|line| line.contains("OWNER=\"1234\", MODE=\"0600\"")).collect();
-        assert_eq!(granting.len(), ALL.len());
+        assert_eq!(granting.len(), versions().len());
         for line in granting {
             for key in [".GK68_INTERFACE}==\"0", "idVendor}==\"", "idProduct}==\"", "product}==\""] {
                 assert!(line.contains(key), "{line}");
             }
         }
-        // They are quoted for a shell, and for udev, where these would match more.
+        // It is quoted for a shell. boards.rs checks the names, where udev would take some
+        // characters for more than one.
         assert!(!text.contains(['\'', '\\']) && !text.contains("uaccess"));
-        assert!(ALL.iter().all(|usb| !usb.product.contains(['*', '?', '[', '|', '"', '$', '%'])));
     }
 
     #[test]

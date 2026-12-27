@@ -63,6 +63,11 @@ The report page was tested with made up USB devices, and its list with the keybo
 2026-12-27. No unsupported keyboard has been asked for its model and firmware yet. The GitHub form
 was not tried.
 
+### Versions in keyboards.json
+
+Refusing changes to untested versions was tested without a keyboard on 2026-12-27, down to the
+functions that send. No other version of a keyboard was available.
+
 ### Screen streaming
 
 | Wired test on 2026-12-24 | Observation |

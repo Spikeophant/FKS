@@ -16,6 +16,8 @@ pub enum Edit {
     Copy,
     /// These cannot be opened.
     Locked(Vec<Keyboard>),
+    /// Nobody tested these versions yet, so they are only read.
+    Untested(Vec<Keyboard>),
 }
 
 #[derive(Debug, Default)]
@@ -40,6 +42,11 @@ fn usb(keyboard: Keyboard) -> &'static gk68::Usb {
 /// Those that only an administrator may open. Only looks at the permissions.
 pub fn locked(plugged: &[Keyboard]) -> Vec<Keyboard> {
     plugged.iter().copied().filter(|&keyboard| access::locked(usb(keyboard))).collect()
+}
+
+/// Those that are only read, since nobody tested their version yet.
+pub fn untested(plugged: &[Keyboard]) -> Vec<Keyboard> {
+    plugged.iter().copied().filter(|&keyboard| gk68::boards::only_read(usb(keyboard))).collect()
 }
 
 /// There once the user agreed to changes on this keyboard.
@@ -83,6 +90,7 @@ impl App {
                 self.copied = true;
                 return clipboard::write(access::commands());
             }
+            Edit::Untested(list) => self.untested = list,
             Edit::Locked(list) => {
                 let opened = self.is_locked() && self.plugged.first().is_some_and(|keyboard| !list.contains(keyboard));
                 // Looked at again after the read that is about to fail. This comes every second.

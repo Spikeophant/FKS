@@ -6,9 +6,7 @@ use crate::via::{Board, DESC};
 pub const IF68: Board = Board {
     usb: Usb {
         name: "Yunzii IF68",
-        vendor: "36b0",
-        id: "30ee",
-        product: "YUNZII IF68 Keyboard",
+        like: "if68",
         interface: "01",
         descriptor: DESC,
     },

@@ -4,6 +4,7 @@
 use crate::decode::usage;
 use crate::live_via::Write;
 use crate::screen::{Frame, LCD};
+use crate::boards::Pass;
 use crate::{Page, Result, Usb, find, state_dir, take_turn};
 use std::ffi::{CString, c_int, c_void};
 use std::io::Error;
@@ -155,6 +156,7 @@ pub struct Device {
     ptr: *mut c_void,
     /// Held while the keyboard is in use, so our programs take turns.
     _turn: Option<std::fs::File>,
+    pass: Pass,
 }
 
 impl Drop for Device {
@@ -165,6 +167,12 @@ impl Drop for Device {
 }
 
 impl Device {
+    /// Has no keyboard behind it, and may change nothing.
+    #[cfg(test)]
+    pub(crate) fn unplugged() -> Self {
+        Self { ptr: std::ptr::null_mut(), _turn: None, pass: Pass::none() }
+    }
+
     pub fn open(board: &Board) -> Result<Self> {
         // A message on the screen takes up to about 12 seconds.
         let turn = take_turn(&state_dir()?.join(board.lock), Duration::from_secs(15))?;
@@ -173,14 +181,15 @@ impl Device {
 
     fn open_usb(usb: &Usb, turn: Option<std::fs::File>) -> Result<Self> {
         let found: (String, PathBuf) = find(usb)?;
-        let dev = Self::at(&found.0, usb.name, turn)?;
+        let mut dev = Self::at(&found.0, usb.name, turn)?;
+        dev.pass = Pass::to(usb, &found.1);
         if find(usb)? != found {
             return Err(Error::other("Device changed during open"));
         }
         Ok(dev)
     }
 
-    /// The caller checks what is there, before and after.
+    /// The caller checks what is there, before and after. Allows no changes.
     pub(crate) fn at(node: &str, name: &str, turn: Option<std::fs::File>) -> Result<Self> {
         let path = CString::new(node.as_bytes())?;
         // The path remains NUL-terminated for the duration of the call.
@@ -190,7 +199,7 @@ impl Device {
                 "Cannot open {node}. Is access to the {name} allowed? See the README"
             )));
         }
-        Ok(Self { ptr, _turn: turn })
+        Ok(Self { ptr, _turn: turn, pass: Pass::none() })
     }
 
     fn next<const N: usize>(&self, wait: Duration) -> Result<Option<[u8; N]>> {
@@ -211,12 +220,15 @@ impl Link for Device {
     }
 
     fn write(&mut self, what: &Write) -> Result<()> {
+        self.pass.check(None)?;
         self.exchange(what.bytes(), TIMEOUT, |reply| what.answer(reply))
     }
 }
 
 impl crate::screen::Port for Device {
     fn ask(&mut self, what: crate::screen::Ask) -> Result<Report> {
+        // Not a change, but only known from tested ones.
+        self.pass.check(None)?;
         self.exchange(&what.request(), TIMEOUT, |reply| what.answer(reply))
     }
 }
@@ -255,7 +267,11 @@ impl Device {
 }
 
 /// The screen of the IF68, which is a USB device of its own.
-pub struct Lcd(Device);
+pub struct Lcd {
+    dev: Device,
+    /// Of the keyboard that it is on.
+    keyboard: Pass,
+}
 
 impl Lcd {
     /// None if it is not plugged in, or not opened by the keyboard.
@@ -264,14 +280,18 @@ impl Lcd {
             return Ok(None);
         }
         // Whoever opens this holds the keyboard already.
-        Device::open_usb(&LCD, None).map(|dev| Some(Self(dev)))
+        let usb = &crate::if68::IF68.usb;
+        let keyboard = Pass::to(usb, &find(usb)?.1);
+        Device::open_usb(&LCD, None).map(|dev| Some(Self { dev, keyboard }))
     }
 }
 
 impl crate::screen::Panel for Lcd {
     fn send(&mut self, frame: &Frame) -> Result<Page> {
+        self.keyboard.check(None)?;
+        self.dev.pass.check(None)?;
         // Erasing may take a while to answer.
-        self.0.exchange(frame.bytes(), 5 * TIMEOUT, |reply| frame.answer(reply))
+        self.dev.exchange(frame.bytes(), 5 * TIMEOUT, |reply| frame.answer(reply))
     }
 }
 

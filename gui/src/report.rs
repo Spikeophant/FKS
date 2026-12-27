@@ -195,7 +195,8 @@ pub fn view(app: &App) -> Element<'_, Message> {
     }
     for board in &state.boards {
         let note = match (board.supported(), board.resembles()) {
-            (Some(_), _) => "Supported".to_string(),
+            (Some(_), _) if board.untested() => "Only read until it is tested".to_string(),
+            (Some(_), _) => "Supported".into(),
             (_, Some(family)) => format!("Looks like: {family}"),
             _ => "Not supported".into(),
         };

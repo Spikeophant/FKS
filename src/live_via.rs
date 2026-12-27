@@ -63,7 +63,7 @@ impl Write {
     }
 
     /// Stores the lighting as it is now.
-    fn keep_lighting(board: &Board) -> Self {
+    pub(crate) fn keep_lighting(board: &Board) -> Self {
         Self::new(if board.old { &[0x09] } else { &[0x09, 3] })
     }
 

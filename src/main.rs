@@ -1,7 +1,7 @@
 //! Command line. The work is in the library.
 use gk68::snapshot::capture;
 use gk68::{Device, Result, backup_path, discover, dynamic_light, hex, identity, load, save};
-use gk68::{chatter, decode, diff, keymap, live, live_debounce, live_keymap, live_macro, live_options, live_profile, live_switch, live_theme, live_via, rgb, screen, semitek, snapshot, theme, via};
+use gk68::{boards, chatter, decode, diff, keymap, live, live_debounce, live_keymap, live_macro, live_options, live_profile, live_switch, live_theme, live_via, rgb, screen, semitek, snapshot, theme, via};
 use gk68::if68::IF68;
 use gk68::ut472::UT472;
 use serde_json::Value;
@@ -43,10 +43,21 @@ fn ignore_signals() {
 }
 
 fn main() -> Result<()> {
-    let args: Vec<_> = std::env::args().skip(1).collect();
+    let mut args: Vec<_> = std::env::args().skip(1).collect();
+    if args.iter().any(|arg| arg == "--untested") {
+        args.retain(|arg| arg != "--untested");
+        let command = args.first().map_or("", String::as_str);
+        if !command.ends_with("-test") && !command.ends_with("-restore") {
+            return Err(io::Error::other("--untested is only for the test and restore commands"));
+        }
+        boards::allow_untested();
+    }
 
     match args.as_slice() {
-        [cmd] if cmd == "scan" => println!("3151:5030 interface 02 {}", discover()?.0),
+        [cmd] if cmd == "scan" => {
+            let (node, _) = discover()?;
+            println!("GK68 interface {} {node}", gk68::GK68.interface);
+        },
         [cmd, flag] if cmd == "if68-test" && flag == "--write" => {
             let path = backup_path("if68")?;
             let mut dev = via::Device::open(&IF68)?;
@@ -543,7 +554,8 @@ fn main() -> Result<()> {
                  | switch-all mechanical|magnetic \
                  | keymap FILE [--layer 0-3] KEY=ACTION... \
                  | semitek-identity | semitek-light-test --write | semitek-map --write | semitek-learn --write | semitek-theme FILE --write | semitek-save FILE --write | semitek-counts | semitek-keys KEY=ACTION... --write | semitek-fn KEY=ACTION... --write | semitek-layer FILE --write | ut472-read | ut472-test --write | ut472-restore FILE | if68-read | if68-test --write | if68-restore FILE | if68-screen-open --write | if68-clock --write | if68-picture-test --write | if68-live-test --write | if68-switch-test --write | if68-erase-test --write | key-set KEY=ACTION... | key-restore FILE \
-                 | fn-test --write | fn-set [--mac] KEY=ACTION... | fn-restore FILE",
+                 | fn-test --write | fn-set [--mac] KEY=ACTION... | fn-restore FILE\n\
+                 Add --untested to a test or restore command for a version of a keyboard that nobody tested yet",
             ));
         }
     }

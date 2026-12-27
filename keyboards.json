@@ -1,0 +1,46 @@
+[
+  {
+    "like": "gk68",
+    "name": "Skyloong GK68 HE",
+    "vendor": "3151",
+    "id": "5030",
+    "product": "Skyloong Gaming Keyboard",
+    "model": 2967,
+    "firmware": "0405",
+    "tested": true
+  },
+  {
+    "like": "if68",
+    "name": "Yunzii IF68",
+    "vendor": "36b0",
+    "id": "30ee",
+    "product": "YUNZII IF68 Keyboard",
+    "tested": true
+  },
+  {
+    "like": "if68-screen",
+    "name": "Yunzii IF68 screen",
+    "vendor": "1919",
+    "id": "1919",
+    "product": "IF68 Gaming Keyboard LCD",
+    "tested": true
+  },
+  {
+    "like": "gk64",
+    "name": "Semitek GK64",
+    "vendor": "1ea7",
+    "id": "0907",
+    "product": "USB-HID Gaming Keyboard",
+    "model": 656801801,
+    "firmware": "90206410",
+    "tested": true
+  },
+  {
+    "like": "ut472",
+    "name": "Keyhive UT47.2",
+    "vendor": "a103",
+    "id": "0472",
+    "product": "UT47.2",
+    "tested": true
+  }
+]

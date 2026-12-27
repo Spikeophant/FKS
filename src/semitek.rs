@@ -10,6 +10,7 @@ mod macros;
 pub mod map;
 pub mod remap;
 pub mod saved;
+use crate::boards::Pass;
 use crate::{Page, Result, Usb, find, hex, state_dir, take_turn};
 use std::collections::VecDeque;
 use std::ffi::{CString, c_int, c_void};
@@ -18,9 +19,7 @@ use std::time::{Duration, Instant};
 
 pub const SEMITEK: Usb = Usb {
     name: "Semitek GK6X",
-    vendor: "1ea7",
-    id: "0907",
-    product: "USB-HID Gaming Keyboard",
+    like: "gk64",
     interface: "01",
     // Vendor usage FF00, 64 bytes in and 64 out, no report ids.
     descriptor: &[
@@ -102,13 +101,16 @@ pub struct Identity {
     raw: [[u8; 8]; 2],
 }
 
+fn number(from: &[u8; 8]) -> u32 {
+    u32::from_le_bytes(from[..4].try_into().unwrap())
+}
+
 fn once(dev: &mut impl Link) -> Result<Identity> {
     let fw = Read::Firmware.answer(&dev.read(Read::Firmware)?)?;
     let id = Read::Model.answer(&dev.read(Read::Model)?)?;
     if id[6..8] != crc(&id[..6]).to_le_bytes() {
         return Err(Error::other(format!("Model: wrong inner checksum: {}", hex(&id))));
     }
-    let number = |from: &[u8; 8]| u32::from_le_bytes(from[..4].try_into().unwrap());
     let (model, firmware) = (number(&id), number(&fw));
     if model == 0 || firmware == 0 {
         return Err(Error::other("The keyboard has no model or firmware number"));
@@ -144,6 +146,10 @@ pub struct Device {
     macros: VecDeque<u8>,
     /// Holds the advisory lock for the lifetime of the device.
     _turn: std::fs::File,
+    pass: Pass,
+    /// What it answered with.
+    model: Option<u32>,
+    firmware: Option<u32>,
 }
 
 impl Drop for Device {
@@ -167,14 +173,15 @@ impl Device {
     pub fn open() -> Result<Self> {
         let turn = take_turn(&state_dir()?.join("semitek.lock"), Duration::from_secs(5))?;
         let found = find(&SEMITEK)?;
-        let dev = Self::at(&found.0, turn)?;
+        let mut dev = Self::at(&found.0, turn)?;
+        dev.pass = Pass::to(&SEMITEK, &found.1);
         if find(&SEMITEK)? != found {
             return Err(Error::other("Device changed during open"));
         }
         Ok(dev)
     }
 
-    /// The caller checks what is there, before and after.
+    /// The caller checks what is there, before and after. Allows no changes.
     pub(crate) fn at(node: &str, turn: std::fs::File) -> Result<Self> {
         let path = CString::new(node.as_bytes())?;
         // The path remains NUL-terminated for the duration of the call.
@@ -182,7 +189,17 @@ impl Device {
         if ptr.is_null() {
             return Err(Error::other(format!("Cannot open {node}. Is access allowed? See the README")));
         }
-        Ok(Self { ptr, macros: VecDeque::new(), _turn: turn })
+        Ok(Self::with(ptr, turn))
+    }
+
+    fn with(ptr: *mut c_void, turn: std::fs::File) -> Self {
+        Self { ptr, macros: VecDeque::new(), _turn: turn, pass: Pass::none(), model: None, firmware: None }
+    }
+
+    /// Has no keyboard behind it, and may change nothing.
+    #[cfg(test)]
+    pub(crate) fn unplugged(turn: std::fs::File) -> Self {
+        Self::with(std::ptr::null_mut(), turn)
     }
 
     fn keep(&mut self, page: &Page) {
@@ -218,6 +235,8 @@ impl Device {
 
 impl light::Port for Device {
     fn write(&mut self, what: light::Write) -> Result<Page> {
+        // Every change asks for these first.
+        self.pass.check(self.model.zip(self.firmware))?;
         self.send(&what.request()?)?;
         let end = Instant::now() + what.patience();
         // Only the kind of packet. The rest of a key press can tell what is typed.
@@ -267,7 +286,14 @@ impl Link for Device {
             }
             return Err(Error::other("Counts: no answer"));
         }
-        self.next(1000)?.ok_or_else(|| Error::other(format!("{what:?}: no answer")))
+        let page = self.next(1000)?.ok_or_else(|| Error::other(format!("{what:?}: no answer")))?;
+        let said = what.answer(&page).ok().map(|data| number(&data));
+        match what {
+            Read::Model => self.model = said,
+            Read::Firmware => self.firmware = said,
+            Read::Counts { .. } => (),
+        }
+        Ok(page)
     }
 }
 

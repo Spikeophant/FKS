@@ -2,7 +2,8 @@
 //! Only `ask` sends anything: the model and firmware reads of one family, to a keyboard
 //! whose interface and descriptor are exactly those of a supported one. The caller gets
 //! the user's yes first. An answer does not make a keyboard supported.
-use crate::{Result, Usb, hex, state_dir, take_turn};
+use crate::boards::Entry;
+use crate::{Result, Usb, boards, hex, state_dir, take_turn};
 use std::ffi::CString;
 use std::fs;
 use std::io::Error;
@@ -56,8 +57,8 @@ pub struct Board {
     maker: String,
     product: String,
     interfaces: Vec<Interface>,
-    /// The name of the supported keyboard that it is.
-    supported: Option<&'static str>,
+    /// The version in keyboards.json that it is.
+    supported: Option<&'static Entry>,
     family: Option<Family>,
     /// To send the reads to.
     node: Option<String>,
@@ -115,12 +116,12 @@ fn board(root: &Path, place: String) -> Option<Board> {
         let same = interfaces.iter().filter(|i| i.number == want.interface);
         same.flat_map(|i| &i.hid).filter(|(descriptor, _)| descriptor == want.descriptor).collect()
     };
-    let known = KNOWN.iter().find(|(_, want)| {
-        vendor == want.vendor && id == want.id && product == want.product && !like(want).is_empty()
-    });
+    // Some versions only differ in what the keyboard itself says. A tested one goes first.
+    let known = KNOWN.iter().filter(|(_, want)| !like(want).is_empty());
+    let known = known.flat_map(|(_, want)| boards::matching(want, &vendor, &id, &product)).max_by_key(|entry| entry.tested);
     let family = KNOWN.iter().find(|(_, want)| like(want).len() == 1);
     Some(Board {
-        supported: known.map(|(_, usb)| usb.name),
+        supported: known,
         family: family.map(|&(family, _)| family),
         node: family.and_then(|(_, want)| like(want)[0].1.clone()),
         revision: get(&usb.join("bcdDevice")),
@@ -140,7 +141,12 @@ impl Board {
     }
 
     pub fn supported(&self) -> Option<&'static str> {
-        self.supported
+        self.supported.map(|entry| entry.name.as_str())
+    }
+
+    /// Whether it is supported, but only read until someone tested it.
+    pub fn untested(&self) -> bool {
+        self.supported.is_some_and(|entry| !entry.tested)
     }
 
     /// A supported family that it looks like, if it is not supported itself.
@@ -174,7 +180,11 @@ impl Board {
             self.vendor,
             self.id,
             or(&self.revision),
-            self.supported.unwrap_or("no"),
+            match self.supported {
+                Some(entry) if entry.tested => entry.name.clone(),
+                Some(entry) => format!("{}, only read until it is tested", entry.name),
+                None => "no".into(),
+            },
             self.family.map_or("no supported keyboard", Family::name),
         );
         for Interface { number, kind: [class, subclass, protocol], hid } in &self.interfaces {
@@ -212,7 +222,7 @@ pub fn ask(board: &Board) -> Result<String> {
             if ptr.is_null() {
                 return Err(Error::other("The keyboard could not be opened"));
             }
-            let dev = crate::Device(ptr, turn);
+            let dev = crate::Device::with(ptr, turn, boards::Pass::none());
             same()?;
             gk68(&dev.query([0x8f, 0, 0, 0, 0])?)
         }
@@ -235,14 +245,10 @@ pub fn ask(board: &Board) -> Result<String> {
     }
 }
 
-/// The model number and USB revision in the answer to 8f, as `identity` checks them.
+/// The model and firmware in the answer to 8f, as keyboards.json has them.
 fn gk68(page: &crate::Page) -> Result<String> {
-    let model = u32::from_le_bytes(page[1..5].try_into().unwrap());
-    // Some keyboards return the request.
-    if page[0] != 0x8f || model == 0 {
-        return Err(Error::other("It did not answer as expected"));
-    }
-    Ok(format!("model {model}, revision {:02x}{:02x}", page[8], page[7]))
+    let (model, firmware) = crate::numbers(page).ok_or_else(|| Error::other("It did not answer as expected"))?;
+    Ok(format!("model {model}, firmware {firmware:04x}"))
 }
 
 #[cfg(test)]
@@ -311,6 +317,7 @@ mod tests {
     #[test]
     fn only_an_exact_match_may_be_asked() {
         let via = &crate::if68::IF68.usb;
+        let ours = boards::of(via).next().unwrap();
         let mut longer = crate::DESC.to_vec();
         longer.push(0);
         for (n, (ids, interface, descriptor, resembles, askable)) in [
@@ -322,7 +329,7 @@ mod tests {
             // Never the K6, whatever it looks like.
             (["05ac", "024f", "Keychron K6"], "01", via.descriptor, true, false),
             // Supported ones have their own pages.
-            ([via.vendor, via.id, via.product], "01", via.descriptor, false, false),
+            ([&ours.vendor, &ours.id, &ours.product], "01", via.descriptor, false, false),
         ]
         .into_iter()
         .enumerate()
@@ -360,7 +367,7 @@ mod tests {
         page[0] = 0x8f;
         assert!(gk68(&page).is_err(), "the request itself");
         page[..9].copy_from_slice(&[0x8f, 0x97, 11, 0, 0, 0, 0, 5, 4]);
-        assert_eq!(gk68(&page).unwrap(), "model 2967, revision 0405");
+        assert_eq!(gk68(&page).unwrap(), "model 2967, firmware 0405");
         page[0] = 0;
         assert!(gk68(&page).is_err());
     }

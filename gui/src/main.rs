@@ -92,7 +92,7 @@ fn watch() -> impl iced::futures::Stream<Item = Message> {
     std::thread::spawn(move || {
         let look = || {
             let plugged = plugged();
-            (access::locked(&plugged), plugged, gk68::report::boards())
+            (access::locked(&plugged), access::untested(&plugged), plugged, gk68::report::boards())
         };
         let mut last = look();
         loop {
@@ -100,8 +100,11 @@ fn watch() -> impl iced::futures::Stream<Item = Message> {
             let now = look();
             let steady = now == last;
             last = now;
-            let (locked, now, boards) = last.clone();
+            let (locked, untested, now, boards) = last.clone();
             if steady && events.unbounded_send(Message::Access(access::Edit::Locked(locked))).is_err() {
+                break;
+            }
+            if steady && events.unbounded_send(Message::Access(access::Edit::Untested(untested))).is_err() {
                 break;
             }
             if steady && events.unbounded_send(Message::Report(report::Edit::Seen(boards))).is_err() {
@@ -203,6 +206,8 @@ struct App {
     live: live::Live,
     /// Those that only an administrator may open.
     locked: Vec<Keyboard>,
+    /// Those that are only read. The library refuses changes to them, too.
+    untested: Vec<Keyboard>,
     setup: access::Setup,
     /// Those the user agreed to change.
     accepted: Vec<Keyboard>,
@@ -327,6 +332,7 @@ impl App {
             explaining: false,
             live: live::Live::default(),
             locked: vec![],
+            untested: vec![],
             setup: access::Setup::default(),
             accepted: vec![],
             asked_write: None,
@@ -367,6 +373,7 @@ impl App {
         app.explained = [false, true].map(|tray| explained_file(tray).is_ok_and(|file| file.exists()));
         app.live = live::Live::load();
         app.locked = access::locked(&app.plugged);
+        app.untested = access::untested(&app.plugged);
         app.accepted = access::accepted();
         let open = app.open_window();
         let live = app.follow_live();
@@ -464,6 +471,10 @@ impl App {
     }
 
     fn write(&mut self, order: Order) -> Task<Message> {
+        if self.untested.contains(&order.kind().keyboard()) {
+            self.outcome = Some(Err(gk68::boards::UNTESTED.into()));
+            return Task::none();
+        }
         if !self.accepted.contains(&order.kind().keyboard()) {
             self.asked_write = Some(order);
             return Task::none();
@@ -1047,6 +1058,11 @@ impl App {
             let others = others.iter().map(|other| other.name()).collect::<Vec<_>>().join(" and ");
             let words = format!("Also plugged in: {others}. To use another one, unplug the {}.", shown.name());
             page = page.push(text(words).size(13).color(MUTED));
+        }
+        if self.untested.contains(&self.keyboard) && !self.plugged.is_empty() && !self.report.open {
+            let words = "Nobody has tested this version of the keyboard yet, so the app only reads it. The README \
+                         says how to test it.";
+            page = page.push(text(words).size(13).color(ORCHID));
         }
         if self.job.is_none() && !self.report.open {
             page = page.push(report::offer(self, failed && !self.is_locked()));
@@ -1676,6 +1692,26 @@ mod tests {
         // The others ask for themselves.
         let _ = app.write(Order::Debounce(3));
         assert!(app.job.is_none() && has(&app, "Before the first change to your GK68"));
+    }
+
+    #[test]
+    fn an_untested_version_is_only_read() {
+        let mut app = ready();
+        let has = |app: &App, words: &str| ui(app).find(words).is_ok();
+        let banner = "Nobody has tested this version of the keyboard yet, so the app only reads it. The README says how to test it.";
+        plug(&mut app, &[Keyboard::If68]);
+        let _ = app.update(Message::ViaLoaded(Ok(via_state())));
+        assert!(!has(&app, banner));
+        let _ = app.update(Message::Access(access::Edit::Untested(vec![Keyboard::If68])));
+        assert!(has(&app, banner));
+        app.accepted.clear();
+        let _ = app.write(Order::Clock);
+        assert!(app.job.is_none() && app.asked_write.is_none());
+        assert_eq!(app.outcome, Some(Err(gk68::boards::UNTESTED.into())));
+        // The others are not held back.
+        app.accepted = Keyboard::ALL.into();
+        let _ = app.write(Order::Debounce(3));
+        assert!(app.job.is_some());
     }
 
     /// A keyboard with the interfaces of the IF68 and another name, as Linux would list it.

@@ -24,12 +24,10 @@ const PACE: Duration = Duration::from_millis(400);
 const TRIES: usize = 25;
 const SETTLE: Duration = Duration::from_secs(2);
 
-/// As it showed up on 2026-12-24. Its other interface is a mouse.
+/// Its other interface is a mouse.
 pub(crate) const LCD: Usb = Usb {
     name: "IF68 screen",
-    vendor: "1919",
-    id: "1919",
-    product: "IF68 Gaming Keyboard LCD",
+    like: "if68-screen",
     interface: "01",
     descriptor: &[
         6, 255, 0, 9, 1, 161, 1, 21, 0, 38, 255, 0, 117, 8, 149, 64, 9, 2, 129, 2, 9, 3, 145, 2, 192,
@@ -201,7 +199,7 @@ pub struct Ask(u8);
 impl Ask {
     /// Whether the screen is open. Changes nothing.
     const MODE: Self = Self(0xe2);
-    const OPEN: Self = Self(0xe0);
+    pub(crate) const OPEN: Self = Self(0xe0);
 
     pub fn request(self) -> Report {
         let mut out = [0; 32];

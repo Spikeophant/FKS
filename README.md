@@ -73,6 +73,33 @@ If its interface matches a supported family exactly, you can let the app ask it 
 and firmware numbers. That is optional and untested on such a keyboard, and the app says so
 first. An answer does not turn on any settings.
 
+### Add another version
+
+Makers sell the same keyboard under other names, USB IDs or firmware versions. If yours works
+like a supported one, it needs only an entry in [keyboards.json](keyboards.json):
+
+1. Copy the entry of the keyboard it is like. Take `vendor`, `id` and `product` from the report.
+   For `gk68` and `gk64`, also set `model` and `firmware`, which the report has if you let the
+   app ask, or the error message when the app reads it. Set `tested` to `false`.
+2. Run `cargo test --workspace --locked`. The test for `70-gk68-keyboards.rules` fails if the
+   USB ID or name is new. Add the same line there, and install the file.
+3. Start the app. It shows the keyboard and refuses every change. Check that all keys and
+   settings are right, and open a pull request with the entry. This much is safe to merge.
+4. If you accept the risk, run the tests below, with another keyboard at hand. They save what
+   they change and put it back. A test can still go wrong in a way that nobody has seen yet.
+5. Once they pass, set `tested` to `true` in a pull request with their output. Leave out saved
+   files, which can hold macros. Everything in the app then works on this version.
+
+| `like` | Tests |
+| --- | --- |
+| `gk68` | `gk68 rgb-test NEW_FILE --write --untested`, then `fn-test`, `option-test` and `profile-test` with the same two flags |
+| `if68`, `ut472` | `gk68 if68-test --write --untested` or `gk68 ut472-test --write --untested` |
+| `if68-screen` | `gk68 if68-live-test --write --untested`. It replaces the GIFs on the screen, and there is no backup of them |
+| `gk64` | `gk68 semitek-light-test --write --untested`. It covers only the temporary layer. The first save to layer 3 cannot be tried with a way back |
+
+`--untested` works only with the test and restore commands. A keyboard with other keys, or one
+that is like none of these, needs code. Send a report instead.
+
 Close other configurators before live operations. Keep the keyboard connected
 and the process running until verification or undo finishes. Avoid typing on
 the board during writes except when prompted to confirm typing.
