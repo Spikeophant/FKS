@@ -61,6 +61,18 @@ This file replaces the earlier `70-gk68.rules`, `70-if68.rules`, `70-semitek.rul
 
 Before the first change to each keyboard model, the app says what can go wrong and asks.
 
+### Keyboards that are not supported
+
+If a keyboard is missing, or looks like a supported one with another USB ID or name, the app
+offers **Report a keyboard**. The report has the USB IDs, names, revision, interfaces and HID
+descriptors that Linux lists. Serial numbers, keys and macros are left out. The app shows all of
+it, then opens a [GitHub form](.github/ISSUE_TEMPLATE/keyboard.yml) in the browser, where you
+add the model and submit it yourself. You can also copy the text.
+
+If its interface matches a supported family exactly, you can let the app ask it for its model
+and firmware numbers. That is optional and untested on such a keyboard, and the app says so
+first. An answer does not turn on any settings.
+
 Close other configurators before live operations. Keep the keyboard connected
 and the process running until verification or undo finishes. Avoid typing on
 the board during writes except when prompted to confirm typing.

@@ -97,7 +97,7 @@ live-run rules separately before touching any connected keyboard.
     for VIA, 01 01 and 01 08 for Semitek. They are typed reads and stay in the library.
   - It stops at the first refusal, error or odd answer. No other family is tried.
   - Never the stock Keychron K6 below.
-- An answer does not make a board supported. Settings reads and writes stay blocked.
+- The code is src/report.rs and gui/src/report.rs. An answer does not make a board supported. Settings reads and writes stay blocked.
 
 ## VIA keyboards
 

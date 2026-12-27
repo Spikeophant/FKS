@@ -23,7 +23,7 @@ pub fn locked(usb: &Usb) -> bool {
     find(usb).is_ok_and(|(path, _)| denied(Path::new(&path)))
 }
 
-fn denied(path: &Path) -> bool {
+pub(crate) fn denied(path: &Path) -> bool {
     let Ok(path) = CString::new(path.as_os_str().as_encoded_bytes()) else {
         return false;
     };
@@ -60,10 +60,14 @@ pub fn rules(owner: Option<u32>) -> String {
     out + "LABEL=\"gk68_end\"\n"
 }
 
+pub(crate) fn uid() -> u32 {
+    // Only asks for a number.
+    unsafe { getuid() }
+}
+
 /// The rules for this computer.
 fn ours() -> String {
-    // Only asks for a number.
-    rules((!by_seat()).then(|| unsafe { getuid() }))
+    rules((!by_seat()).then(uid))
 }
 
 /// Gets the rules and the folder for them. The new file replaces an old one at once.

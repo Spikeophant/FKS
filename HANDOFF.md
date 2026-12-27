@@ -57,6 +57,12 @@ On 2026-12-27, `udevadm test` with the new rules file matched interface 01 of th
 screen, and none of their other interfaces. Installing it through the password dialog, other
 distributions, and systems without logind were not tested.
 
+### Reports of unsupported keyboards
+
+The report page was tested with made up USB devices, and its list with the keyboards plugged in on
+2026-12-27. No unsupported keyboard has been asked for its model and firmware yet. The GitHub form
+was not tried.
+
 ### Screen streaming
 
 | Wired test on 2026-12-24 | Observation |

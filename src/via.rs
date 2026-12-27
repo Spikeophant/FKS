@@ -173,20 +173,24 @@ impl Device {
 
     fn open_usb(usb: &Usb, turn: Option<std::fs::File>) -> Result<Self> {
         let found: (String, PathBuf) = find(usb)?;
-        let path = CString::new(found.0.as_bytes())?;
-        // The path remains NUL-terminated for the duration of the call.
-        let ptr = unsafe { crate::hid_open_path(path.as_ptr()) };
-        if ptr.is_null() {
-            return Err(Error::other(format!(
-                "Cannot open {}. Is access to the {} allowed? See the README",
-                found.0, usb.name
-            )));
-        }
-        let dev = Self { ptr, _turn: turn };
+        let dev = Self::at(&found.0, usb.name, turn)?;
         if find(usb)? != found {
             return Err(Error::other("Device changed during open"));
         }
         Ok(dev)
+    }
+
+    /// The caller checks what is there, before and after.
+    pub(crate) fn at(node: &str, name: &str, turn: Option<std::fs::File>) -> Result<Self> {
+        let path = CString::new(node.as_bytes())?;
+        // The path remains NUL-terminated for the duration of the call.
+        let ptr = unsafe { crate::hid_open_path(path.as_ptr()) };
+        if ptr.is_null() {
+            return Err(Error::other(format!(
+                "Cannot open {node}. Is access to the {name} allowed? See the README"
+            )));
+        }
+        Ok(Self { ptr, _turn: turn })
     }
 
     fn next<const N: usize>(&self, wait: Duration) -> Result<Option<[u8; N]>> {
@@ -341,25 +345,29 @@ fn lighting(mut get: impl FnMut(Light) -> Result<[u8; 2]>) -> Result<Lighting> {
 }
 
 /// Everything this knows how to read. Keys are read twice and must agree.
-pub fn read(dev: &mut impl Link, board: &Board) -> Result<State> {
+/// Only the VIA version and the firmware number, which versions before 11 do not know.
+pub(crate) fn identify(dev: &mut impl Link) -> Result<(u16, Option<u32>)> {
     let reply = dev.read(Read(Kind::Protocol))?;
     let protocol = u16::from_be_bytes([reply[1], reply[2]]);
     // Lighting by channel came with version 11.
     if !(9..=13).contains(&protocol) {
         return Err(Error::other(format!("Unknown VIA protocol version {protocol}")));
     }
+    if protocol < 11 {
+        return Ok((protocol, None));
+    }
+    let reply = dev.read(Read(Kind::Firmware))?;
+    Ok((protocol, Some(u32::from_be_bytes([reply[2], reply[3], reply[4], reply[5]]))))
+}
+
+pub fn read(dev: &mut impl Link, board: &Board) -> Result<State> {
+    let (protocol, firmware) = identify(dev)?;
     if board.old && protocol != 9 {
         return Err(Error::other(format!(
             "This {} has VIA {protocol} and not 9, so its keys may be numbered differently", board.usb.name
         )));
     }
-    // Older ones do not know the question.
-    let firmware = if protocol < 11 {
-        0
-    } else {
-        let reply = dev.read(Read(Kind::Firmware))?;
-        u32::from_be_bytes([reply[2], reply[3], reply[4], reply[5]])
-    };
+    let firmware = firmware.unwrap_or(0);
     let count = dev.read(Read(Kind::Layers))?[1];
     if !(1..=32).contains(&count) {
         return Err(Error::other(format!("Unexpected number of layers: {count}")));

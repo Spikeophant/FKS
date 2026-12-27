@@ -1,0 +1,45 @@
+name: Keyboard that is not supported
+description: Ask for support of a keyboard, or of another version of a supported one.
+labels: [keyboard]
+body:
+  - type: markdown
+    attributes:
+      value: >
+        In the app, use "Report a keyboard". It fills in the first box. Please do not add
+        serial numbers, or files saved by a configurator, which can contain your macros.
+  - type: textarea
+    id: report
+    attributes:
+      label: Report from the app
+      description: All of it is shown in the app before you send it.
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: model
+    attributes:
+      label: Maker and model
+      description: As on the box, on the shop page or under the keyboard, with the switch type or version if there is one.
+    validations:
+      required: true
+  - type: input
+    id: software
+    attributes:
+      label: Link to the maker's software
+      description: The download page or web configurator for exactly this model.
+  - type: dropdown
+    id: testing
+    attributes:
+      label: Could you test on it?
+      description: Tests start with reading only. Every change is saved first and undone.
+      options:
+        - "No"
+        - Reading only
+        - Also changes that are undone
+    validations:
+      required: true
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else
+      description: What you want to change on it, or a photo of the keyboard. Cover serial numbers.

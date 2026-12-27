@@ -6,6 +6,7 @@ mod board;
 mod gk64;
 mod lighting;
 mod live;
+mod report;
 mod settings;
 mod via;
 mod writer;
@@ -91,7 +92,7 @@ fn watch() -> impl iced::futures::Stream<Item = Message> {
     std::thread::spawn(move || {
         let look = || {
             let plugged = plugged();
-            (access::locked(&plugged), plugged)
+            (access::locked(&plugged), plugged, gk68::report::boards())
         };
         let mut last = look();
         loop {
@@ -99,8 +100,11 @@ fn watch() -> impl iced::futures::Stream<Item = Message> {
             let now = look();
             let steady = now == last;
             last = now;
-            let (locked, now) = last.clone();
+            let (locked, now, boards) = last.clone();
             if steady && events.unbounded_send(Message::Access(access::Edit::Locked(locked))).is_err() {
+                break;
+            }
+            if steady && events.unbounded_send(Message::Report(report::Edit::Seen(boards))).is_err() {
                 break;
             }
             if steady && events.unbounded_send(Message::Seen(now)).is_err() {
@@ -204,6 +208,7 @@ struct App {
     accepted: Vec<Keyboard>,
     /// Waits for that.
     asked_write: Option<Order>,
+    report: report::Report,
 
     /// The one on display. The rest of this struct is about the GK68, except
     /// the seven fields after this one and those before it.
@@ -291,6 +296,7 @@ enum Message {
     /// Go on with the first change to a keyboard, or not.
     Accept,
     Decline,
+    Report(report::Edit),
     Live(live::Edit),
     LiveNews(live::News),
     Nothing,
@@ -324,6 +330,7 @@ impl App {
             setup: access::Setup::default(),
             accepted: vec![],
             asked_write: None,
+            report: report::Report::default(),
             keyboard: Keyboard::Gk68,
             plugged: vec![Keyboard::Gk68],
             gk64: gk64::Status::Reading,
@@ -605,6 +612,9 @@ impl App {
         if let Message::Access(edit) = message {
             return self.access(edit);
         }
+        if let Message::Report(edit) = message {
+            return self.report.update(edit);
+        }
         if self.job.is_some() && !about_write {
             return Task::none();
         }
@@ -856,11 +866,14 @@ impl App {
             }
             Message::Closed(_) => {}
             Message::Live(edit) => {
+                if matches!(edit, live::Edit::Open) {
+                    let _ = self.report.update(report::Edit::Close);
+                }
                 if self.live.edit(edit) {
                     return self.follow_live();
                 }
             }
-            Message::Outside(_) | Message::LiveNews(_) | Message::Access(_) | Message::Accept | Message::Nothing => unreachable!("handled above"),
+            Message::Outside(_) | Message::LiveNews(_) | Message::Access(_) | Message::Report(_) | Message::Accept | Message::Nothing => unreachable!("handled above"),
         }
         Task::none()
     }
@@ -992,6 +1005,7 @@ impl App {
         .align_y(Center);
         let body = match &self.status {
             _ if let Some(job) = &self.job => writing(job),
+            _ if self.report.open => report::view(self),
             _ if self.is_locked() => access::view(self),
             _ if self.live.open => live::view(self),
             _ if self.plugged.is_empty() => {
@@ -1034,12 +1048,15 @@ impl App {
             let words = format!("Also plugged in: {others}. To use another one, unplug the {}.", shown.name());
             page = page.push(text(words).size(13).color(MUTED));
         }
+        if self.job.is_none() && !self.report.open {
+            page = page.push(report::offer(self, failed && !self.is_locked()));
+        }
         if let (Some(result), None) = (&self.outcome, &self.job) {
             page = page.push(self.result(result, reading));
         }
         let page = container(page.push(body)).padding(24).width(Fill).height(Fill);
         // Writing and the explanation of closing go first.
-        let guide = live::guide(self).filter(|_| self.job.is_none() && !self.explaining && !self.is_locked());
+        let guide = live::guide(self).filter(|_| self.job.is_none() && !self.explaining && !self.is_locked() && !self.report.open);
         let question = access::question(self).filter(|_| self.job.is_none() && !self.explaining);
         iced::widget::stack![page].push(guide).push(question).into()
     }
@@ -1659,6 +1676,64 @@ mod tests {
         // The others ask for themselves.
         let _ = app.write(Order::Debounce(3));
         assert!(app.job.is_none() && has(&app, "Before the first change to your GK68"));
+    }
+
+    /// A keyboard with the interfaces of the IF68 and another name, as Linux would list it.
+    fn lookalike(name: &str) -> gk68::report::Board {
+        let root = std::env::temp_dir().join(format!("gk68-gui-{name}-{}", std::process::id()));
+        let usb = root.join("1-2");
+        for (number, protocol, descriptor) in [("00", "01", &[5, 1][..]), ("01", "00", gk68::if68::IF68.usb.descriptor)] {
+            let dir = usb.join(format!("1-2:1.{number}"));
+            std::fs::create_dir_all(dir.join("0003:1.1/hidraw/hidraw-none")).unwrap();
+            for (file, text) in [("bInterfaceNumber", number), ("bInterfaceClass", "03"), ("bInterfaceSubClass", "00"), ("bInterfaceProtocol", protocol)] {
+                std::fs::write(dir.join(file), text).unwrap();
+            }
+            std::fs::write(dir.join("0003:1.1/report_descriptor"), descriptor).unwrap();
+        }
+        for (file, text) in [("idVendor", "1234"), ("idProduct", "5678"), ("product", name), ("bcdDevice", "0100")] {
+            std::fs::write(usb.join(file), text).unwrap();
+        }
+        let board = gk68::report::boards_in(&root).remove(0);
+        std::fs::remove_dir_all(root).unwrap();
+        board
+    }
+
+    #[test]
+    fn an_unsupported_keyboard_can_be_reported() {
+        let mut app = ready();
+        let has = |app: &App, words: &str| ui(app).find(words).is_ok();
+        let seen = |list: Vec<_>| Message::Report(report::Edit::Seen(list));
+        assert!(!has(&app, "Report a keyboard"), "nothing to report");
+        let _ = app.update(Message::Plugged(vec![]));
+        assert!(has(&app, "Is your keyboard plugged in, but not found?"));
+        let board = lookalike("Other 68");
+        let _ = app.update(seen(vec![board.clone()]));
+        assert!(has(&app, "Other 68 (1234:5678) is not supported yet, but it looks like a VIA keyboard, which the app knows."));
+        click(&mut app, "Report a keyboard");
+        assert!(has(&app, "This is all of the report") && has(&app, board.text(None).as_str()));
+        // It is asked only after a yes, and once.
+        let agree = || Message::Report(report::Edit::Agree);
+        let _ = app.update(agree());
+        assert!(!has(&app, "Asking the keyboard..."));
+        click(&mut app, "Ask the keyboard");
+        click(&mut app, "Cancel");
+        let _ = app.update(agree());
+        assert!(!has(&app, "Asking the keyboard..."));
+        click(&mut app, "Ask the keyboard");
+        click(&mut app, "I understand, ask it once");
+        assert!(has(&app, "Asking the keyboard..."));
+        let answer = Ok("VIA 12".to_string());
+        let _ = app.update(Message::Report(report::Edit::Answered(Box::new(board.clone()), answer.clone())));
+        assert!(has(&app, "It answered: VIA 12") && has(&app, board.text(Some(&answer)).as_str()));
+        assert!(!has(&app, "Ask the keyboard"));
+        // The answer and the yes were for that one only.
+        let other = lookalike("Another 68");
+        let _ = app.update(seen(vec![other.clone()]));
+        assert!(!has(&app, "This is all of the report"));
+        click(&mut app, "Another 68 (1234:5678)");
+        assert!(has(&app, "Ask the keyboard") && has(&app, other.text(None).as_str()));
+        click(&mut app, "Close");
+        assert!(!app.report.open && has(&app, "No keyboard found"));
     }
 
     #[test]
@@ -3302,6 +3377,14 @@ mod tests {
             let _ = app.update(Message::Live(edit));
         }
         draw(&app, "live-guide");
+        let _ = app.update(Message::Live(live::Edit::GotIt));
+        let _ = app.update(Message::Report(report::Edit::Seen(vec![lookalike("Other 68")])));
+        draw(&app, "offer");
+        let _ = app.update(Message::Report(report::Edit::Open));
+        let _ = app.update(Message::Report(report::Edit::Ask));
+        draw(&app, "report");
+        let _ = app.update(Message::Report(report::Edit::Close));
+        let _ = app.update(Message::Report(report::Edit::Seen(vec![])));
         let _ = app.update(Message::Access(access::Edit::Locked(vec![Keyboard::If68])));
         draw(&app, "access");
         app.locked.clear();

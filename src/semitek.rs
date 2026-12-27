@@ -167,20 +167,22 @@ impl Device {
     pub fn open() -> Result<Self> {
         let turn = take_turn(&state_dir()?.join("semitek.lock"), Duration::from_secs(5))?;
         let found = find(&SEMITEK)?;
-        let path = CString::new(found.0.as_bytes())?;
-        // The path remains NUL-terminated for the duration of the call.
-        let ptr = unsafe { crate::hid_open_path(path.as_ptr()) };
-        if ptr.is_null() {
-            return Err(Error::other(format!(
-                "Cannot open {}. Is access allowed? See the README",
-                found.0
-            )));
-        }
-        let dev = Self { ptr, macros: VecDeque::new(), _turn: turn };
+        let dev = Self::at(&found.0, turn)?;
         if find(&SEMITEK)? != found {
             return Err(Error::other("Device changed during open"));
         }
         Ok(dev)
+    }
+
+    /// The caller checks what is there, before and after.
+    pub(crate) fn at(node: &str, turn: std::fs::File) -> Result<Self> {
+        let path = CString::new(node.as_bytes())?;
+        // The path remains NUL-terminated for the duration of the call.
+        let ptr = unsafe { crate::hid_open_path(path.as_ptr()) };
+        if ptr.is_null() {
+            return Err(Error::other(format!("Cannot open {node}. Is access allowed? See the README")));
+        }
+        Ok(Self { ptr, macros: VecDeque::new(), _turn: turn })
     }
 
     fn keep(&mut self, page: &Page) {
