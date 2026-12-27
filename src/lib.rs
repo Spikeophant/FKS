@@ -262,6 +262,13 @@ pub fn save(path: &str, data: &Value) -> Result<()> {
     result.and(cleanup)
 }
 
+/// Where people put their own themes and layers, and settings are kept. May not exist.
+pub fn config_dir() -> Option<PathBuf> {
+    let base = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).filter(|dir| dir.is_absolute());
+    let base = base.or_else(|| std::env::home_dir().map(|home| home.join(".config")))?;
+    Some(base.join("gk68"))
+}
+
 /// Where this program keeps its own files. Private to the user. Made if it is not there.
 pub fn state_dir() -> Result<PathBuf> {
     let base = match (std::env::var("XDG_STATE_HOME"), std::env::var("HOME")) {
@@ -329,7 +336,7 @@ fn claim(path: &std::path::Path) -> Result<fs::File> {
         Ok(()) => Ok(file),
         Err(fs::TryLockError::Error(e)) => Err(e),
         Err(fs::TryLockError::WouldBlock) => {
-            Err(io::Error::other("gk68-notify is running already for this keyboard. Stop that one first"))
+            Err(io::Error::other("Another program shows something there already, such as an old gk68-notify. Stop it first"))
         }
     }
 }
@@ -374,7 +381,7 @@ mod tests {
     fn only_one_shows_things() {
         let path = std::env::temp_dir().join(format!("gk68-page-{}", std::process::id()));
         let first = claim(&path).unwrap();
-        assert!(claim(&path).unwrap_err().to_string().contains("running already"));
+        assert!(claim(&path).unwrap_err().to_string().contains("Stop it first"));
         drop(first);
         assert!(claim(&path).is_ok());
         fs::remove_file(path).unwrap();

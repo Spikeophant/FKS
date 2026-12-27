@@ -61,8 +61,8 @@ pub fn claim() -> Result<Option<Instance>> {
         Some(dir) => dir,
         None => gk68::state_dir()?,
     };
-    // Long enough for one that is quitting to undo a change.
-    let Some((instance, listener)) = claim_in(&dir, Duration::from_secs(10))? else {
+    // Long enough for one that is quitting to undo a change, or finish with a screen.
+    let Some((instance, listener)) = claim_in(&dir, Duration::from_secs(30))? else {
         return Ok(None);
     };
     *LISTENER.lock().unwrap() = Some(listener);

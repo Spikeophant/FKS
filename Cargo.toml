@@ -7,9 +7,9 @@ license = "MIT"
 [dependencies]
 serde_json = "1"
 
-# The GUI and gk68-notify are separate crates, so the command line keeps one dependency.
+# The app and its live features are separate crates, so the command line keeps one dependency.
 [workspace]
-members = ["gui", "notify"]
+members = ["gui", "live"]
 default-members = ["."]
 
 # The window is drawn on the CPU. Unoptimized, one frame takes about half a

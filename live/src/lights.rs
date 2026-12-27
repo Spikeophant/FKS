@@ -7,50 +7,10 @@ use gk68::rgb::for_leds;
 use gk68::screen::Moment;
 use gk68::semitek::keys::{places, themed};
 use gk68::semitek::light::{Ended, Next, Picture};
-use gk68::semitek::remap::{Change, LiveKeys};
 use gk68::theme::{Rgb, Theme};
-use std::io::{Result, Write};
+use std::io::Result;
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::{Duration, Instant};
-
-const CYBERPASTEL: &str = include_str!("../../themes/cyberpastel.json");
-
-pub fn theme(file: Option<&str>) -> Result<Theme> {
-    let text = file.map_or(Ok(CYBERPASTEL.into()), std::fs::read_to_string)?;
-    Theme::parse(&serde_json::from_str(&text)?)
-}
-
-/// What follows `lights`.
-#[derive(Debug, Default, PartialEq)]
-pub struct Options<'a> {
-    pub theme: Option<&'a str>,
-    pub keys: Option<&'a str>,
-    pub music: bool,
-}
-
-pub const USAGE: &str = "lights [THEME_FILE] [--keys LAYER_FILE] [--music]";
-
-pub fn options<'a>(args: &[&'a str]) -> Option<Options<'a>> {
-    let mut out = Options::default();
-    let mut args = args.iter();
-    while let Some(&arg) = args.next() {
-        match arg {
-            "--keys" if out.keys.is_none() => out.keys = Some(args.next()?),
-            "--music" if !out.music => out.music = true,
-            file if out.theme.is_none() && !file.starts_with('-') => out.theme = Some(file),
-            _ => return None,
-        }
-    }
-    Some(out)
-}
-
-/// The keys of a layer file, to use while the lights are on.
-pub fn keys(file: Option<&str>) -> Result<LiveKeys> {
-    let Some(file) = file else {
-        return Ok(LiveKeys::default());
-    };
-    Ok(Change::layer(&serde_json::from_str(&std::fs::read_to_string(file)?)?)?.live())
-}
 
 /// By then a ripple has left the keyboard.
 const RIPPLE: Duration = Duration::from_millis(1700);
@@ -103,8 +63,14 @@ impl Lights {
     }
 
     /// Whether the listener has ended.
-    pub fn over(&self) -> bool {
+    #[cfg(test)]
+    fn over(&self) -> bool {
         self.over
+    }
+
+    /// Why there is no music although it was asked for.
+    pub fn silent(&self) -> Option<&str> {
+        self.music.as_ref()?.silent()
     }
 
     /// For a new connection, where the keyboard shows nothing yet.
@@ -116,10 +82,8 @@ impl Lights {
         loop {
             match self.messages.try_recv() {
                 Ok(event) => {
-                    if let Event::New(_, message) = &event {
+                    if matches!(event, Event::New(..)) {
                         self.ripple = Some(now);
-                        // Only the app. The text stays out of the output, which may end up in a log.
-                        println!("A message from {}", message.app);
                     }
                     // The time of day is only for the page of the IF68.
                     if let Ok(at) = Moment::now() {
@@ -169,9 +133,8 @@ pub fn run(
     mut connect: impl FnMut() -> Result<Ended>,
     stop: &impl Fn() -> bool,
     sleep: impl Fn(Duration),
-    out: &mut impl Write,
+    trouble: impl Fn(String),
 ) {
-    let mut last = String::new();
     while !stop() {
         let wait = match connect() {
             Ok(Ended::Stopped) => break,
@@ -179,11 +142,7 @@ pub fn run(
             // Long enough for the other program to begin.
             Ok(Ended::Wanted) => 3,
             Err(e) => {
-                // The same again and again would fill the log.
-                if e.to_string() != last {
-                    last = e.to_string();
-                    let _ = writeln!(out, "Trying again every 5 seconds: {last}");
-                }
+                trouble(e.to_string());
                 5
             }
         };
@@ -219,7 +178,7 @@ mod tests {
 
     #[test]
     fn a_message_ripples_and_stays_on_escape() {
-        let theme = theme(None).unwrap();
+        let theme = Theme::parse(&serde_json::from_str(include_str!("../../themes/cyberpastel.json")).unwrap()).unwrap();
         let plain = themed(&theme);
         let (send, messages) = channel();
         let mut lights = Lights::new(&theme, messages, None);
@@ -271,28 +230,17 @@ mod tests {
                 _ => Ok(Ended::Stopped),
             }
         };
-        let mut out = vec![];
-        run(connect, &|| false, |time| slept.set(slept.get() + time), &mut out);
+        let told = Cell::new(0);
+        run(connect, &|| false, |time| slept.set(slept.get() + time), |_| told.set(told.get() + 1));
         assert_eq!((calls.get(), slept.get()), (5, Duration::from_secs(13)));
-        assert_eq!(String::from_utf8(out).unwrap().matches("unplugged").count(), 1);
-    }
-
-    #[test]
-    fn options_of_lights() {
-        let all = Options { theme: Some("a"), keys: Some("b"), music: true };
-        assert_eq!(options(&[]), Some(Options::default()));
-        assert_eq!(options(&["a", "--keys", "b", "--music"]), Some(all));
-        assert_eq!(options(&["--music"]), Some(Options { music: true, ..Default::default() }));
-        for bad in [&["--keys"][..], &["a", "b"], &["--key", "b"], &["a", "--keys"], &["--music", "--music"]] {
-            assert_eq!(options(bad), None, "{bad:?}");
-        }
+        assert_eq!(told.get(), 2);
     }
 
     #[test]
     fn a_stop_does_not_wait() {
         let steps = Cell::new(0);
         let sleep = |_| steps.set(steps.get() + 1);
-        run(|| Err(Error::other("unplugged")), &|| steps.get() == 2, sleep, &mut vec![]);
+        run(|| Err(Error::other("unplugged")), &|| steps.get() == 2, sleep, |_| ());
         assert_eq!(steps.get(), 2);
     }
 }

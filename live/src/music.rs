@@ -131,6 +131,12 @@ fn keep(heard: &Heard, new: &[u8]) {
     heard.1 = Some(Instant::now());
 }
 
+/// Whether parec is installed.
+pub fn available() -> bool {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    std::env::split_paths(&path).any(|dir| dir.join("parec").is_file())
+}
+
 pub struct Music {
     parec: Child,
     heard: Heard,
@@ -144,11 +150,11 @@ impl Music {
             // The monitor of an output is what it plays.
             .args(["--device=@DEFAULT_MONITOR@", "--raw", "--format=s16le", "--channels=1", "--latency-msec=20"])
             .arg(format!("--rate={RATE}"))
-            .args(["--client-name=gk68-notify", "--stream-name=Lights of the keyboard"])
+            .args(["--client-name=gk68-gui", "--stream-name=Lights of the keyboard"])
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .spawn()
-            .map_err(|e| Error::other(format!("Cannot run parec, which is in pulseaudio-utils: {e}")))?;
+            .map_err(|e| Error::other(format!("No music, because parec does not start: {e}")))?;
         let mut sound = parec.stdout.take().expect("piped above");
         let heard = Heard::default();
         let to = heard.clone();
@@ -162,11 +168,14 @@ impl Music {
         Ok(Self { parec, heard, meter: Meter::new(), ended: false })
     }
 
+    pub fn silent(&self) -> Option<&str> {
+        self.ended.then_some("The sound output cannot be heard any more. Turn music off and on to try again")
+    }
+
     /// Draws bars over the picture while there is sound.
     pub fn play(&mut self, picture: &mut Picture, now: Instant) {
         if !self.ended && !matches!(self.parec.try_wait(), Ok(None)) {
             self.ended = true;
-            println!("parec ended, so there is no more music on the keyboard");
         }
         let sound = {
             let heard = self.heard.lock().unwrap_or_else(|e| e.into_inner());

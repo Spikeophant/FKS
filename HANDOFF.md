@@ -101,3 +101,13 @@ explains and the second hides, a second launch and a tray click bring the window
 back, Quit in the tray menu, SIGTERM with and without a window, and closing
 without a tray quits. Not tested: native Wayland windows, real trays on COSMIC,
 KDE and GNOME, a real logout, and closing during a write on a real keyboard.
+
+## Live features in the app
+
+On 2026-12-27, `gk68-notify` and its services were replaced by live/ and a page in the app.
+The code that talks to the keyboards did not change. What feeds, starts and stops it did.
+
+Tested with every keyboard hidden: a real notification daemon on a private D-Bus session,
+turning all three on without a tray, closing and reopening the window, SIGTERM, and a
+broken settings file. **Not tested: any of the three on a real keyboard since the change**,
+music, and notifications on KDE and GNOME.

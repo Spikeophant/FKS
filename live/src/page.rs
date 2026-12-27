@@ -1,11 +1,11 @@
 //! IF68 dashboard with a clock, CPU and memory graphs, and the latest notification.
 use crate::card::{Canvas, INK, MARGIN, Message, PURPLE, tidy};
-use crate::watch::{Call, Event, wanted};
+use crate::watch::{Call, Event};
 use cosmic_text::FontSystem;
 use gk68::screen::{Moment, Next, Size};
 use gk68::theme::Rgb;
 use std::collections::VecDeque;
-use std::io::{Error, Result};
+use std::io::Error;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, TryRecvError};
 use std::time::{Duration, Instant};
 
@@ -111,7 +111,8 @@ fn draw(fonts: &mut FontSystem, at: Moment, load: &Load, message: Option<(Moment
 }
 
 /// To look at without the keyboard.
-pub fn sample(fonts: &mut FontSystem, message: &Message, size: Size) -> Result<Vec<Rgb>> {
+#[cfg(test)]
+fn sample(fonts: &mut FontSystem, message: &Message, size: Size) -> std::io::Result<Vec<Rgb>> {
     let mut load = Load::default();
     for n in 0..BARS as i32 {
         push(&mut load.cpu, (50 - (n % 23 - 11).abs() * 4 + n % 5 * 6) as u8);
@@ -170,10 +171,9 @@ impl Notes {
     }
 }
 
-pub struct Page<'a> {
+pub struct Page {
     fonts: FontSystem,
     messages: Receiver<Event>,
-    apps: &'a [&'a str],
     notes: Notes,
     busy: Busy,
     load: Load,
@@ -182,12 +182,11 @@ pub struct Page<'a> {
     over: bool,
 }
 
-impl<'a> Page<'a> {
-    pub fn new(fonts: FontSystem, messages: Receiver<Event>, apps: &'a [&'a str]) -> Self {
+impl Page {
+    pub fn new(fonts: FontSystem, messages: Receiver<Event>) -> Self {
         Self {
             fonts,
             messages,
-            apps,
             notes: Notes::default(),
             busy: Busy::default(),
             load: Load::default(),
@@ -203,9 +202,7 @@ impl<'a> Page<'a> {
     }
 
     fn keep(&mut self, event: Event, at: Moment) {
-        if !matches!(&event, Event::New(_, message) if !wanted(self.apps, &message.app)) {
-            self.notes.take(event, at, Instant::now());
-        }
+        self.notes.take(event, at, Instant::now());
     }
 
     /// Between two connections. The whole page is new after it.
@@ -333,9 +330,9 @@ mod tests {
     }
 
     #[test]
-    fn only_changes_are_drawn_and_only_wanted_apps() {
+    fn only_changes_are_drawn() {
         let (send, messages) = channel();
-        let mut page = Page::new(fonts(), messages, &["Signal"]);
+        let mut page = Page::new(fonts(), messages);
         let shows = |next| match next {
             Next::Show(pixels) => Some(pixels),
             _ => None,
@@ -344,9 +341,7 @@ mod tests {
         assert_eq!(first.len(), 200 * 480);
         page.minute = Moment::now().ok().map(|at| at.minute);
         assert!(shows(page.next(SIZE)).is_none());
-        for m in [new(1, "Signal", "One"), new(2, "Bank", "Secret")] {
-            send.send(m).unwrap();
-        }
+        send.send(new(1, "Signal", "One")).unwrap();
         let second = shows(page.next(SIZE)).unwrap();
         assert_eq!(title(&page.notes), Some("One"));
         assert!(first[310 * 200..] != second[310 * 200..]);
@@ -362,13 +357,26 @@ mod tests {
     #[test]
     fn messages_are_kept_while_waiting_and_the_end_is_noticed() {
         let (send, messages) = channel();
-        let mut page = Page::new(fonts(), messages, &[]);
+        let mut page = Page::new(fonts(), messages);
         send.send(new(1, "Any", "Waited")).unwrap();
         page.wait(Duration::from_millis(5));
         assert!(!page.over() && title(&page.notes) == Some("Waited"));
         drop(send);
         page.wait(Duration::from_secs(60));
         assert!(page.over());
+    }
+
+    /// Writes both layouts for a person to look at. Run with --ignored.
+    #[test]
+    #[ignore]
+    fn render() {
+        let dir = std::env::var("GK68_RENDER_DIR").expect("GK68_RENDER_DIR");
+        let (mut fonts, message) = (fonts(), message("Example", "Build finished"));
+        let page = sample(&mut fonts, &message, SIZE).unwrap();
+        for (name, pixels) in [("page", page), ("picture", crate::card::draw(&mut fonts, &message, SIZE))] {
+            let head = format!("P6 {} {} 255\n", SIZE.width, SIZE.height);
+            std::fs::write(format!("{dir}/{name}.ppm"), [head.as_bytes(), pixels.as_flattened()].concat()).unwrap();
+        }
     }
 
     #[test]

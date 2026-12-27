@@ -1,7 +1,7 @@
 //! Turns the GK68 one solid color while a message of a chosen app is unread. It
 //! writes the lighting twice for that, however many more come meanwhile.
 use crate::page::Notes;
-use crate::watch::{Event, wanted};
+use crate::watch::Event;
 use gk68::live_alert::{Begun, Ended, begin, end};
 use gk68::screen::Moment;
 use gk68::{Device, discover};
@@ -10,7 +10,6 @@ use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::{Duration, Instant};
 
-pub const USAGE: &str = "alert APP... | alert-test --write";
 /// CyberPastel's green, as Escape has it on the GK64.
 const COLOR: &str = "#50dc78";
 /// At least this long from one alert to the next, to write less.
@@ -53,8 +52,7 @@ impl Board for Gk68 {
     }
 }
 
-pub struct Alerts<'a> {
-    apps: &'a [&'a str],
+pub struct Alerts {
     messages: Receiver<Event>,
     notes: Notes,
     /// A message came that no alert was shown for.
@@ -67,10 +65,10 @@ pub struct Alerts<'a> {
     over: bool,
 }
 
-impl<'a> Alerts<'a> {
-    pub fn new(apps: &'a [&'a str], messages: Receiver<Event>) -> Self {
+impl Alerts {
+    pub fn new(messages: Receiver<Event>) -> Self {
         let notes = Notes::default();
-        Self { apps, messages, notes, fresh: false, undo: true, lit: None, again: None, said: String::new(), over: false }
+        Self { messages, notes, fresh: false, undo: true, lit: None, again: None, said: String::new(), over: false }
     }
 
     /// Whether the listener has ended.
@@ -78,16 +76,16 @@ impl<'a> Alerts<'a> {
         self.over
     }
 
+    /// What went wrong the last time, until something works again.
+    pub fn trouble(&self) -> Option<&str> {
+        Some(self.said.as_str()).filter(|said| !said.is_empty())
+    }
+
     fn hear(&mut self, now: Instant) {
         loop {
             match self.messages.try_recv() {
                 Ok(event) => {
-                    if let Event::New(_, message) = &event {
-                        if !wanted(self.apps, &message.app) {
-                            continue;
-                        }
-                        self.fresh = true;
-                    }
+                    self.fresh |= matches!(event, Event::New(..));
                     if let Ok(at) = Moment::now() {
                         self.notes.take(event, at, now);
                     }
@@ -176,25 +174,6 @@ pub fn leave(board: &mut impl Board, sleep: impl Fn(Duration), out: &mut impl Wr
     last
 }
 
-/// Green for 5 seconds, once.
-pub fn test(board: &mut impl Board, sleep: impl Fn(Duration), out: &mut impl Write) -> Result<()> {
-    if board.pending() {
-        board.back()?;
-        let _ = writeln!(out, "Put back the lighting of an earlier alert first");
-    }
-    let begun = board.light();
-    if let Ok(Begun::Lit) = begun {
-        let _ = writeln!(out, "Green and verified. Back in 5 seconds.");
-        sleep(Duration::from_secs(5));
-    }
-    leave(board, sleep, out)?;
-    match begun? {
-        Begun::Lit => Ok(()),
-        Begun::Off => Err(Error::other("The lighting is off. Turn it on first. Nothing was written")),
-        Begun::Same => Err(Error::other("The keyboard is this green already. Nothing was written")),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -247,13 +226,13 @@ mod tests {
         to.send(Event::Numbered(call, number)).unwrap();
     }
 
-    struct Run<'a> {
-        alerts: Alerts<'a>,
+    struct Run {
+        alerts: Alerts,
         start: Instant,
         out: Vec<u8>,
     }
 
-    impl Run<'_> {
+    impl Run {
         /// Steps at this second. Returns how often it was lit and put back so far.
         fn at(&mut self, board: &mut Fake, second: u64) -> (usize, usize) {
             self.alerts.step(board, self.start + Duration::from_secs(second), &mut self.out);
@@ -261,16 +240,15 @@ mod tests {
         }
     }
 
-    fn run() -> (Sender<Event>, Run<'static>) {
+    fn run() -> (Sender<Event>, Run) {
         let (to, messages) = channel();
-        (to, Run { alerts: Alerts::new(&["Signal"], messages), start: Instant::now(), out: vec![] })
+        (to, Run { alerts: Alerts::new(messages), start: Instant::now(), out: vec![] })
     }
 
     #[test]
     fn green_from_the_first_message_until_all_are_dismissed() {
         let (to, mut run) = run();
         let mut board = Fake::default();
-        send(&to, "Other", 1);
         assert_eq!(run.at(&mut board, 0), (0, 0));
         send(&to, "signal", 2);
         assert_eq!(run.at(&mut board, 1), (1, 0));
@@ -321,10 +299,12 @@ mod tests {
         let mut board = Fake { away: true, ..Fake::default() };
         send(&to, "Signal", 1);
         run.at(&mut board, 0);
+        assert!(run.alerts.trouble().is_some());
         run.at(&mut board, 6);
         board.away = false;
         assert_eq!(run.at(&mut board, 7), (0, 0));
         assert_eq!(run.at(&mut board, 12), (1, 0));
+        assert!(run.alerts.trouble().is_none());
         // Unplugged while it is lit.
         board.away = true;
         to.send(Event::Closed(1)).unwrap();
@@ -368,17 +348,11 @@ mod tests {
     }
 
     #[test]
-    fn leaving_and_testing_put_it_back() {
+    fn leaving_puts_it_back() {
         let mut board = Fake { saved: true, ..Fake::default() };
         leave(&mut board, |_| (), &mut vec![]).unwrap();
         assert_eq!((board.saved, board.backs), (false, 1));
-        test(&mut board, |_| (), &mut vec![]).unwrap();
-        assert_eq!((board.saved, board.lights, board.backs), (false, 1, 2));
         let mut away = Fake { saved: true, away: true, ..Fake::default() };
         assert!(leave(&mut away, |_| (), &mut vec![]).is_err() && away.saved);
-        let mut broken = Fake { breaks: true, ..Fake::default() };
-        assert!(test(&mut broken, |_| (), &mut vec![]).is_err() && !broken.saved);
-        let mut off = Fake { off: true, ..Fake::default() };
-        assert!(test(&mut off, |_| (), &mut vec![]).is_err());
     }
 }

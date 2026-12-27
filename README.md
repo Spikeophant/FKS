@@ -19,28 +19,27 @@ work with the tested firmware. No firmware flash is required.
 A matching product name or USB ID alone is insufficient. Other GK6X variants
 and the stock Keychron K6 are outside the supported set.
 
-Use **`gk68-gui`** to edit a layout, **`gk68`** to inspect a board or script
-supported settings, and **`gk68-notify`** for features that follow desktop
-events or audio. Live features need a running process. Saved settings such as
-the GK64 layer 3 keymap work after the app exits.
+Use **`gk68-gui`** to edit a layout and for live features, and **`gk68`** to
+inspect a board or script supported settings. Live features work while the app
+runs, also with its window closed. Saved settings such as the GK64 layer 3
+keymap work after the app exits.
 
 ## Quick start
 
 On Fedora, use a current stable Rust toolchain and the hidapi hidraw library
 (`libhidapi-hidraw.so.0`). Live operations require the matching wired keyboard.
-The notification watcher also needs `busctl` and a desktop notification bus.
+Message features need a desktop that shows notifications over D-Bus.
 
 ```fish
 cargo build --workspace --locked
 ```
 
-For commands below, `gk68` and `gk68-notify` can be run from `target/debug/`
-after the workspace build. To install all three under `~/.local/bin`, run
+For commands below, `gk68` can be run from `target/debug/` after the workspace
+build. To install both programs under `~/.local/bin`, run
 
 ```fish
 cargo install --locked --path . --root ~/.local
 cargo install --locked --path gui --root ~/.local
-cargo install --locked --path notify --root ~/.local
 ```
 
 Run only the install lines for your boards, reload the rules, then reconnect USB.
@@ -73,8 +72,9 @@ read-only first check, run the command for your board.
 Closing the window keeps the app in the tray. Click the icon, or start the app
 again, to bring the window back. To end it, use Quit in the tray menu or at the
 top of the window. On desktops without a tray, such as GNOME without an
-extension, closing the window quits. While the window is closed, the app leaves
-the keyboards to other programs. A change that waits for a typed confirmation
+extension, closing the window quits unless a live feature is on. Then the app
+keeps running, and starting it again brings the window back. While the window is
+closed, only live features use the keyboards. A change that waits for a typed confirmation
 is undone before the window closes or the app quits.
 
 The GUI includes CyberPastel. To add [GMK Metropolis](themes/gmk-metropolis.json),
@@ -84,27 +84,46 @@ run the following from the checkout and restart the GUI.
 install -Dm 0644 themes/gmk-metropolis.json ~/.config/gk68/themes/gmk-metropolis.json
 ```
 
-## Skyloong GK68 HE
+## Live features
 
-### Message alerts
+Open **Live features** at the top of the window. Everything there is off at first.
+Each feature says what it does to the keyboard and asks once before it starts. The
+app remembers the choices in `~/.config/gk68/live.json` and starts them again with it.
 
-Use `names` to find the app names, then stop it and substitute those names
-in `alert`. Both `alert-test` and `alert` write stored lighting settings.
+| Keyboard | Feature | What it does to the keyboard |
+| --- | --- | --- |
+| IF68 | A page with a clock, CPU and RAM graphs and the newest message, on Fn+P | **Replaces all GIFs** on the screen without a backup and keeps writing |
+| IF68 | Every message as a picture, on Fn+O | **Replaces the first picture** without a backup. Others may turn white |
+| GK64 | A theme, ripples for messages, green Escape while one is unread, optional music spectrum, optional [layer file](layers/gk64-example.json) | Stores nothing. Saved layers do not work meanwhile |
+| GK68 HE | All keys green while a message is unread | Two stored writes for each alert, at least 30 seconds apart |
+
+**No app gets through until you choose it.** Apps that send a notification while the
+page is open are listed there, or add one by name. The IF68 and GK64 can also take
+all apps. The GK68 only takes named ones. Message text is never logged. A message
+goes away when it is dismissed, closed by its app or after 15 minutes.
+
+- Messages are seen if the app sends them through `org.freedesktop.Notifications`.
+  Some GNOME apps use another way and are not seen.
+- The music spectrum needs `parec` from PulseAudio's tools. It also works with
+  PipeWire. It listens to what the computer plays, never to a microphone.
+- On the GK68, lighting you change during an alert stays. If the app was killed during an
+  alert, its next start with alerts on puts the old lighting back from
+  `~/.local/state/gk68/gk68-alert.json`.
+- Wear of the memory in the IF68 and GK68 is unknown.
+- If the IF68 screen hangs, unplug USB and switch the battery off for 10 seconds.
+- Emoji on the IF68 need a font with emoji in one color, such as Noto Emoji.
+
+**Known issue:** the IF68's key lighting may stop animating while the live page runs. In a
+wired test, the configured effect resumed after the page stopped.
+
+These features replace the program `gk68-notify`. If you installed its services, turn
+them off first, or they keep the keyboard for themselves:
 
 ```fish
-gk68-notify names
-gk68-notify alert-test --write
-gk68-notify alert 'Example' 'Another app'
+systemctl --user disable --now gk68-notify gk68-lights
 ```
 
-The test lasts five seconds. An alert stays green until the last matching
-notification closes or expires after 15 minutes. Lighting that was off stays
-off. Manual lighting changes during an alert take precedence. After an
-interruption, the next start uses `~/.local/state/gk68/gk68-alert.json`
-to recover the previous lighting.
-
-This firmware ignored live RGB commands. Each alert uses two stored writes,
-so alerts start at least 30 seconds apart. Flash wear is unknown.
+## Skyloong GK68 HE
 
 ### Inspect and preview
 
@@ -202,32 +221,6 @@ be backed up. Use these only if you can lose the other saved colors.
 
 ## Semitek GK64
 
-### Live lighting and temporary keymaps
-
-```fish
-gk68-notify lights
-gk68-notify lights themes/gmk-metropolis.json --keys layers/gk64-example.json --music
-```
-
-Run one example at a time. The first uses CyberPastel. Each desktop message
-sends a ripple across the keys and Escape stays green until all messages are
-dismissed. The effect ignores message text. With `--music`, the keys show
-the audio output spectrum and return to the theme after three seconds of
-silence. Install `pulseaudio-utils` for `parec`, which monitors playback.
-
-Live lighting uses the driver layer. While active, it bypasses saved layer
-mappings. Use `--keys` with a [layer file](layers/gk64-example.json) for
-temporary keys, Fn combos and macros. Stop with Ctrl+C to return to the
-base layer and saved lighting.
-
-The included user service starts the default theme at login.
-
-```fish
-install -Dm 0644 gk68-lights.service ~/.config/systemd/user/gk68-lights.service
-systemctl --user daemon-reload
-systemctl --user enable --now gk68-lights
-```
-
 ### Saved layer and key counts
 
 Use `gk68 semitek-counts` or the GUI to see how often each key was pressed.
@@ -258,52 +251,6 @@ For a live write check and recovery, use `gk68 if68-test --write` and
 them. `gk68 if68-clock --write` sets the screen clock to the computer's local
 time. `gk68 if68-screen-open --write` opens the screen's USB interface and
 lists what appears. The vendor tool has no known close request.
-
-### Screen content and notifications
-
-Press **Fn+P** for the dashboard or **Fn+O** for picture messages.
-The screen returns to its previous page after an upload. Try both layouts
-offline first. These commands create new 200 × 480 PPM files.
-
-```fish
-gk68-notify preview message.ppm 'Example' 'Build finished' 'All checks passed'
-gk68-notify preview-page page.ppm 'Example' 'Build finished' 'All checks passed'
-```
-
-**Uploads overwrite screen content without a backup.** Writing picture 1
-has also turned other slots white. If the display hangs, unplug USB and
-switch the battery off for 10 seconds.
-
-| Command | Result |
-| --- | --- |
-| `gk68-notify names` | List app names as notifications arrive. Stop with Ctrl+C. |
-| `gk68-notify page` | Replace GIFs with a clock, CPU and RAM graphs, and the latest notification. |
-| `gk68-notify watch` | Forward desktop notifications to the first picture. |
-| `gk68-notify send 'Example' 'Build finished' 'All checks passed'` | Replace the first picture with a single message. |
-
-By default `page` and `watch` forward **all apps**, so private messages can
-appear on the screen. To filter them, supply the names reported by `names`,
-for example `gk68-notify page 'Example'`. Message text is never logged.
-
-The dashboard removes a message when dismissed, closed by its app or after
-15 minutes. The previous open message then reappears. Only one `page` or
-`watch` process can run at a time. The dashboard yields to the CLI and GUI.
-
-To start the live page at login, install the user service. For `watch` instead,
-change its `ExecStart` to `%h/.local/bin/gk68-notify watch` in a user service
-override.
-
-```fish
-install -Dm 0644 gk68-notify.service ~/.config/systemd/user/gk68-notify.service
-systemctl --user daemon-reload
-systemctl --user enable --now gk68-notify
-```
-
-Emoji rendering requires a monochrome emoji font. Allow an in-progress
-upload to finish when stopping the service.
-
-**Known issue:** the IF68's key lighting may stop animating while the live
-page runs. In a wired test, the configured effect resumed after the page stopped.
 
 ### Screen experiments
 

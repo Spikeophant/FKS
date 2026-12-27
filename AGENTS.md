@@ -68,7 +68,7 @@ live-run rules separately before touching any connected keyboard.
   Enter and Fn are never remapped. 65 writes only the
   switch type. switch-set is retired in favor of switch-all.
   0f (live colors) is ignored by the board and is not sent.
-  gk68-notify alert (src/live_alert.rs) writes 07 twice per alert, only for named apps and
+  The live alerts (src/live_alert.rs) write 07 twice per alert, only for named apps and
   at least 30 s apart. Do not animate with 07, its wear is unknown.
   03, 09 and 11 change one option at a time and passed option-test live on
   2026-12-24. 17 (OS detection) was ignored by the board and is never sent.
@@ -125,15 +125,15 @@ live-run rules separately before touching any connected keyboard.
 
 - Semitek GK6X (1ea7:0907, src/semitek.rs), starting with the owner's old GK64. It
   is identified, and semitek-light-test (0b 01, 0b 05, 0c, 17, 1a) lights one key on the
-  driver layer, accepted live on 2026-12-25. gk68-notify lights keeps a
+  driver layer, accepted live on 2026-12-25. The live lights keep a
   theme there with the same writes. semitek-save
   (21, 27, 0b 04) replaces the lighting of layer 3 only. semitek-counts reads 04 01.
   semitek-keys (21, 22, 0b 04) replaces the keys of layer 3 only, and undoes that unless
   a phrase is typed. semitek-fn (21, 31, 0b 04) does so for its Fn combos, never Fn
   with Q, W, E or R, which change the layer. semitek-layer FILE (also 25) replaces keys, Fn
   combos and macros of layer 3 together. Macros play once, and errors never show them.
-  gk68-notify lights --keys FILE sends keys to the driver layer (16 01, 16 02), RAM only,
-  and plays macros there (15 02) when 18 01 names one of ours. Other 15 and 18 are ignored.
+  The live lights can send the keys of a layer file to the driver layer (16 01, 16 02), RAM only,
+  and play macros there (15 02) when 18 01 names one of ours. Other 15 and 18 are ignored.
   The window does the same through
   semitek::remap::save and semitek::saved::save. What layer 3 holds is only known from
   the private state file managed by `src/semitek/layer.rs`. It contains macros.
@@ -153,11 +153,15 @@ live-run rules separately before touching any connected keyboard.
   the risk of proceeding without a tested recovery path and performs every
   flash. Agents may only build and check files.
 
-## Notifications
+## Live features
 
-- IF68 `watch` and `page` forward all apps unless filtered. GK68 `alert` requires
-  explicit app names. `gk68-notify` never prints or logs message text.
-  Serialize IF68 access through the shared lock file.
+- live/ holds what runs along with the app. It is off at first, and each feature starts only
+  after the user agreed to what it does to the keyboard (gui/src/live.rs).
+- No app gets through until the user chose it. GK68 alerts only take named apps, never all.
+  Never print or log message text. Only listen for notifications while something needs them.
+- Stopping has to leave the keyboard as it should be, and the app waits for that before it
+  ends. Take turns through the shared lock files.
+- Turning a feature on is a live run. The rules for live runs apply when an agent does it.
 
 ## Implementation and review
 

@@ -748,6 +748,7 @@ name = "gk68-gui"
 version = "0.1.0"
 dependencies = [
  "gk68",
+ "gk68-live",
  "iced",
  "iced_test",
  "ksni",
@@ -755,12 +756,15 @@ dependencies = [
 ]
 
 [[package]]
-name = "gk68-notify"
+name = "gk68-live"
 version = "0.1.0"
 dependencies = [
  "cosmic-text",
+ "futures-channel",
+ "futures-util",
  "gk68",
  "serde_json",
+ "zbus",
 ]
 
 [[package]]

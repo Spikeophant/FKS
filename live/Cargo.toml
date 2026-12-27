@@ -1,0 +1,15 @@
+[package]
+name = "gk68-live"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+[dependencies]
+gk68 = { path = ".." }
+# The window toolkit uses the same one, so it is built only once.
+cosmic-text = "0.15"
+# Hears notifications. The tray icon uses the same one, also with tokio.
+zbus = { version = "6", default-features = false, features = ["tokio", "proxy"] }
+futures-util = { version = "0.3", default-features = false }
+futures-channel = "0.3"
+serde_json = "1"

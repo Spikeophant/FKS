@@ -24,7 +24,7 @@ fn invalid(msg: impl Into<String>) -> Error {
     Error::new(ErrorKind::InvalidInput, msg.into())
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Theme {
     name: String,
     /// Screen color per matrix slot. None is a slot without a key.

@@ -115,6 +115,11 @@ fn offered(layer: &Layer) -> combo_box::State<Action> {
 }
 
 impl Edits {
+    /// The layer files that could be read.
+    pub fn layers(&self) -> impl Iterator<Item = (&str, &Layer)> {
+        self.files.iter().flatten().map(|(name, layer)| (name.as_str(), layer))
+    }
+
     pub fn new(dir: Option<&Path>) -> Self {
         Self {
             tab: Tab::Keys,
@@ -494,7 +499,7 @@ fn lights(app: &App, room: Size) -> Element<'_, Message> {
         hint("Pick one to preview it on the keys above.")
     });
     let live = hint(
-        "Music, message ripples and live themes come from gk68-notify lights. It steps aside while this window uses the keyboard.",
+        "Music, message ripples and live themes are under Live features. They pause while this window uses the keyboard.",
     );
     column![keyboard, card(out.push(live))].spacing(14).into()
 }

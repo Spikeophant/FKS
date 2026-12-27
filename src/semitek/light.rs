@@ -358,7 +358,7 @@ pub fn test(dev: &mut impl Port, pause: impl Fn(Duration), out: &mut impl Out) -
             let rate = f64::from(FRAMES) / start.elapsed().as_secs_f64().max(1e-6);
             writeln!(out, "Changing {name}: {rate:.1} pictures per second")?;
         }
-        // A bar that wanders, with rests like those of gk68-notify.
+        // A bar that wanders, with rests like those of the live lights.
         lights.show(&DARK)?;
         let before = lights.missed;
         for frame in 0..MOVES {

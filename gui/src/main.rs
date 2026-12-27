@@ -4,6 +4,7 @@ mod background;
 mod board;
 mod gk64;
 mod lighting;
+mod live;
 mod settings;
 mod via;
 mod writer;
@@ -179,13 +180,14 @@ struct App {
     window: Option<window::Id>,
     /// Whether there is a tray icon to come back from. Without one, closing quits.
     tray: bool,
-    /// Whether the user knows that closing keeps the app running.
-    explained: bool,
+    /// Whether the user knows that closing keeps the app running, without and with a tray.
+    explained: [bool; 2],
     /// Telling them now.
     explaining: bool,
+    live: live::Live,
 
     /// The one on display. The rest of this struct is about the GK68, except
-    /// the seven fields after this one and the four before it.
+    /// the seven fields after this one and those before it.
     keyboard: Keyboard,
     /// The one on display first, then others, which are only mentioned.
     plugged: Vec<Keyboard>,
@@ -266,12 +268,14 @@ enum Message {
     /// A window is gone, asked for or not.
     Closed(window::Id),
     Outside(Outside),
+    Live(live::Edit),
+    LiveNews(live::News),
     Nothing,
 }
 
 /// There once the user was told that closing keeps the app running.
-fn explained_file() -> std::io::Result<std::path::PathBuf> {
-    Ok(gk68::state_dir()?.join("tray-explained"))
+fn explained_file(tray: bool) -> std::io::Result<std::path::PathBuf> {
+    Ok(gk68::state_dir()?.join(if tray { "tray-explained" } else { "no-tray-explained" }))
 }
 
 fn read_board() -> Result<Board, String> {
@@ -290,8 +294,9 @@ impl App {
             // Replaced by the real one at the start.
             window: Some(window::Id::unique()),
             tray: false,
-            explained: false,
+            explained: [false; 2],
             explaining: false,
+            live: live::Live::default(),
             keyboard: Keyboard::Gk68,
             plugged: vec![Keyboard::Gk68],
             gk64: gk64::Status::Reading,
@@ -320,14 +325,16 @@ impl App {
 
     fn start() -> (Self, Task<Message>) {
         let mut app = Self::new(Status::Reading);
-        let dir = std::env::home_dir().map(|home| home.join(".config/gk68"));
+        let dir = gk68::config_dir();
         app.themes = lighting::themes(dir.as_ref().map(|dir| dir.join("themes")).as_deref());
         app.gk64_edits = gk64::Edits::new(dir.map(|dir| dir.join("layers")).as_deref());
         app.plugged = plugged();
         app.keyboard = app.plugged.first().copied().unwrap_or(app.keyboard);
-        app.explained = explained_file().is_ok_and(|file| file.exists());
+        app.explained = [false, true].map(|tray| explained_file(tray).is_ok_and(|file| file.exists()));
+        app.live = live::Live::load();
         let open = app.open_window();
-        (app, Task::batch([open, Task::done(Message::Read)]))
+        let live = app.follow_live();
+        (app, Task::batch([open, live, Task::done(Message::Read)]))
     }
 
     fn open_window(&mut self) -> Task<Message> {
@@ -355,19 +362,25 @@ impl App {
         let open = self.open_window();
         // The keyboard was not followed meanwhile. Never two reads at once.
         if self.job.is_some() || self.reading() {
-            return open;
+            return Task::batch([open, self.browse_live()]);
         }
-        Task::batch([open, Task::done(Message::Read)])
+        Task::batch([open, self.browse_live(), Task::done(Message::Read)])
     }
 
-    /// Whether closing now would first explain the tray.
+    /// Whether closing now would first explain that the app goes on.
     fn must_explain(&self) -> bool {
-        self.tray && !self.explained && self.window.is_some()
+        self.stays() && !self.explained[usize::from(self.tray)] && self.window.is_some()
+    }
+
+    /// Whether the app goes on without its window. Without a tray, only if there is
+    /// something to do. Starting the app again always brings the window back.
+    fn stays(&self) -> bool {
+        self.tray || self.live.any()
     }
 
     /// Closes the window, or quits if nothing could bring it back. Not during a write.
     fn close(&mut self) -> Task<Message> {
-        if !self.tray {
+        if !self.stays() {
             return iced::exit();
         }
         if self.must_explain() && !self.explaining {
@@ -375,13 +388,15 @@ impl App {
             return Task::none();
         }
         let told = std::mem::take(&mut self.explaining);
-        self.explained |= told;
+        let tray = self.tray;
+        self.explained[usize::from(tray)] |= told;
         let close = self.window.take().map_or(Task::none(), window::close);
+        let close = Task::batch([close, self.browse_live()]);
         if !told {
             return close;
         }
         // In a task, so tests leave no file. If it fails, they are told once more.
-        let remember = async { _ = explained_file().and_then(std::fs::File::create) };
+        let remember = async move { _ = explained_file(tray).and_then(std::fs::File::create) };
         Task::batch([close, Task::perform(remember, |()| Message::Nothing)])
     }
 
@@ -403,7 +418,7 @@ impl App {
             Outside::Open => return self.open(),
             Outside::Tray(there) => {
                 self.tray = there;
-                self.explaining &= there;
+                self.explaining &= self.stays();
             }
             Outside::Quit if !self.leave_job(Leaving::Quit) => return iced::exit(),
             Outside::Stop if !self.leave_job(Leaving::Stop) => return iced::exit(),
@@ -550,6 +565,10 @@ impl App {
                 | Message::Closed(_)
                 | Message::Outside(_)
         );
+        if let Message::LiveNews(news) = message {
+            self.live.hear(news);
+            return Task::none();
+        }
         if self.job.is_some() && !about_write {
             return Task::none();
         }
@@ -796,7 +815,12 @@ impl App {
                 }
             }
             Message::Closed(_) => {}
-            Message::Outside(_) | Message::Nothing => unreachable!("handled above"),
+            Message::Live(edit) => {
+                if self.live.edit(edit) {
+                    return self.follow_live();
+                }
+            }
+            Message::Outside(_) | Message::LiveNews(_) | Message::Nothing => unreachable!("handled above"),
         }
         Task::none()
     }
@@ -918,14 +942,16 @@ impl App {
             text("●").size(14).color(dot).into(),
             text(state).size(14).color(MUTED).into(),
             space::horizontal().into(),
+            plain(self.live.label(), self.job.is_none().then_some(Message::Live(live::Edit::Open))),
             plain("Read again", (!reading && self.job.is_none()).then_some(Message::Read)),
         ])
-        // Without a tray icon, closing the window does that.
-        .push(self.tray.then(|| plain("Quit", self.job.is_none().then_some(Message::Quit))))
+        // Otherwise closing the window does that.
+        .push(self.stays().then(|| plain("Quit", self.job.is_none().then_some(Message::Quit))))
         .spacing(10)
         .align_y(Center);
         let body = match &self.status {
             _ if let Some(job) = &self.job => writing(job),
+            _ if self.live.open => live::view(self),
             _ if self.plugged.is_empty() => {
                 note("Plug in a GK68, IF68, GK64 or UT47.2 by USB. It shows up here by itself.", MUTED)
             }
@@ -940,10 +966,21 @@ impl App {
         };
         let mut page = column![header].spacing(18);
         if self.explaining && self.job.is_none() {
-            let words = "Closing the window keeps the app running. Click its icon in the tray, or start the app \
-                again, to bring the window back. Quit is in the tray menu and at the top of this window.";
+            let (title, words) = if self.tray {
+                (
+                    "Still there in the tray",
+                    "Closing the window keeps the app running. Click its icon in the tray, or start the app \
+                     again, to bring the window back. Quit is in the tray menu and at the top of this window.",
+                )
+            } else {
+                (
+                    "Still running without a window",
+                    "Your live features need the app, so it keeps running. This desktop shows no tray icon. Start \
+                     the app again to bring the window back. Quit is at the top of this window.",
+                )
+            };
             page = page.push(card(column![
-                heading("Still there in the tray"),
+                heading(title),
                 text(words).size(14),
                 row![plain("Close window", Some(Message::Understood)), plain("Quit instead", Some(Message::Quit))].spacing(10),
             ]));
@@ -1350,10 +1387,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 window::close_events().map(Message::Closed),
                 iced::Subscription::run(watch),
                 iced::Subscription::run(background::events).map(Message::Outside),
+                iced::Subscription::run(live::news).map(Message::LiveNews),
             ])
         })
         .run();
     writer::finish();
+    live::finish();
     Ok(result?)
 }
 
@@ -1413,7 +1452,7 @@ mod tests {
         assert!(!exits(app.update(Message::Close)));
         assert!(app.explaining && app.window.is_some());
         click(&mut app, "Close window");
-        assert!(app.window.is_none() && app.explained && !app.explaining);
+        assert!(app.window.is_none() && app.explained[1] && !app.explaining);
         // Hidden, it leaves the keyboards alone.
         let _ = app.update(Message::Seen(vec![Keyboard::If68]));
         assert!(app.keyboard == Keyboard::Gk68 && !app.reading());
@@ -1422,6 +1461,50 @@ mod tests {
         let _ = app.update(Message::Close);
         assert!(app.window.is_none(), "told already");
         assert!(exits(app.update(Message::Outside(Outside::Quit))));
+    }
+
+    #[test]
+    fn live_features_keep_it_running_without_a_tray() {
+        let mut app = ready();
+        click(&mut app, "Live features");
+        click(&mut app, "Live page");
+        assert!(!app.stays(), "it only asks");
+        click(&mut app, "Cancel");
+        click(&mut app, "Live page");
+        click(&mut app, "I understand, turn it on");
+        assert!(app.stays() && !app.tray);
+        // The tray is not mentioned, since there is none.
+        let _ = app.update(Message::Close);
+        assert!(app.explaining && ui(&app).find("Still running without a window").is_ok());
+        click(&mut app, "Close window");
+        assert!(app.window.is_none() && app.explained == [true, false]);
+        let _ = app.update(Message::Outside(Outside::Open));
+        assert!(app.window.is_some());
+        // With a tray that is told once more.
+        let _ = app.update(Message::Outside(Outside::Tray(true)));
+        let _ = app.update(Message::Close);
+        assert!(app.explaining && app.window.is_some());
+        let _ = app.update(Message::Outside(Outside::Tray(false)));
+        let _ = app.update(Message::Live(live::Edit::Turn(gk68_live::Kind::Screen, None)));
+        assert!(!app.stays());
+        click(&mut app, "Back to the keyboard");
+        assert!(ui(&app).find("Live features").is_ok());
+    }
+
+    #[test]
+    fn news_of_live_features_change_nothing_else() {
+        let mut app = ready();
+        app.asked_paint = Some(Paint::Dazzle);
+        let status = gk68_live::Report::Status(gk68_live::Kind::Screen, gk68_live::Status::Away);
+        for report in [status, gk68_live::Report::App("Signal".into()), gk68_live::Report::App("signal".into())] {
+            let _ = app.update(Message::LiveNews(live::News::Report(report)));
+        }
+        assert!(app.asked_paint.is_some());
+        click(&mut app, "Live features");
+        // Chosen for the first card, which is of the GK68 here.
+        click(&mut app, "Signal");
+        click(&mut app, "On");
+        assert!(ui(&app).find("I understand, turn it on").is_ok());
     }
 
     #[test]
@@ -1437,7 +1520,7 @@ mod tests {
         for (event, hidden) in [(Message::Close, true), (Message::Outside(Outside::Quit), false), (Message::Outside(Outside::Stop), false)] {
             let dev = fake();
             let (mut app, order) = applying();
-            (app.window, app.tray, app.explained) = (Some(window::Id::unique()), true, true);
+            (app.window, app.tray, app.explained) = (Some(window::Id::unique()), true, [true; 2]);
             drive(&mut app, &dev, order, |app| {
                 let _ = app.update(event.clone());
                 // Closing after that changes nothing.
@@ -1455,7 +1538,7 @@ mod tests {
         let dev = Fake { accept: 1, ..fake() };
         let (mut app, order) = applying();
         let id = window::Id::unique();
-        (app.window, app.tray, app.explained) = (Some(id), true, true);
+        (app.window, app.tray, app.explained) = (Some(id), true, [true; 2]);
         drive(&mut app, &dev, order, |app| {
             let _ = app.update(Message::Closed(id));
             assert!(app.window.is_none());
@@ -3033,6 +3116,16 @@ mod tests {
         (app.tray, app.explaining) = (true, true);
         draw(&app, "tray");
         app.explaining = false;
+        for edit in [live::Edit::Open, live::Edit::App(gk68_live::Kind::Alerts, "Signal".into()), live::Edit::Turn(gk68_live::Kind::Alerts, Some(live::Mode::Alerts))] {
+            let _ = app.update(Message::Live(edit));
+        }
+        draw(&app, "live");
+        plug(&mut app, &[Keyboard::Gk64]);
+        let _ = app.update(Message::Live(live::Edit::NotNow));
+        draw(&app, "live-gk64");
+        plug(&mut app, &[Keyboard::If68]);
+        draw(&app, "live-if68");
+        let _ = app.update(Message::Live(live::Edit::Open));
         plug(&mut app, &[Keyboard::If68]);
         let _ = app.update(Message::ViaLoaded(via::read(&gk68::if68::IF68).or_else(|_| Ok(via_state()))));
         for (n, name) in ["if68", "if68-mac", "if68-fn"].iter().enumerate() {
