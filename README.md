@@ -26,8 +26,9 @@ keymap work after the app exits.
 
 ## Quick start
 
-On Fedora, use a current stable Rust toolchain and the hidapi hidraw library
-(`libhidapi-hidraw.so.0`). Live operations require the matching wired keyboard.
+Use a current stable Rust toolchain and the hidapi hidraw library
+(`libhidapi-hidraw.so.0`, in the package `hidapi` on Fedora and Arch, and
+`libhidapi-hidraw0` on Debian and Ubuntu). Live operations require the matching wired keyboard.
 Message features need a desktop that shows notifications over D-Bus.
 
 ```fish
@@ -42,16 +43,23 @@ cargo install --locked --path . --root ~/.local
 cargo install --locked --path gui --root ~/.local
 ```
 
-Run only the install lines for your boards, reload the rules, then reconnect USB.
-The IF68 rule also covers its separate screen interface.
+Linux lets only administrators open these keyboards at first. The app notices that and
+offers to add [one udev rule file](70-gk68-keyboards.rules) with your system's password
+dialog. It gives access to whoever is logged in at the computer, which needs logind or
+elogind. Without those, the app writes the rule for your user account instead. The app
+also shows the commands for a terminal. From a checkout, these do the same.
 
 ```fish
-sudo install -m 0644 70-gk68.rules /etc/udev/rules.d/70-gk68.rules
-sudo install -m 0644 70-if68.rules /etc/udev/rules.d/70-if68.rules
-sudo install -m 0644 70-semitek.rules /etc/udev/rules.d/70-semitek.rules
-sudo install -m 0644 70-ut472.rules /etc/udev/rules.d/70-ut472.rules
-sudo udevadm control --reload-rules
+sudo install -m 0644 70-gk68-keyboards.rules /etc/udev/rules.d/70-gk68-keyboards.rules
+sudo udevadm control --reload
+sudo udevadm trigger --action=change --subsystem-match=hidraw
 ```
+
+This file replaces the earlier `70-gk68.rules`, `70-if68.rules`, `70-semitek.rules` and
+`70-ut472.rules`, which can be deleted. On NixOS, add the file with
+`services.udev.packages`, since `extraRules` come too late for `uaccess`.
+
+Before the first change to each keyboard model, the app says what can go wrong and asks.
 
 Close other configurators before live operations. Keep the keyboard connected
 and the process running until verification or undo finishes. Avoid typing on
@@ -62,12 +70,12 @@ Launch `gk68-gui` (or `target/debug/gk68-gui` from the checkout). If several
 boards are connected, the window shows one and lists the others. For a
 read-only first check, run the command for your board.
 
-| Board | Inspect | udev rule |
-| --- | --- | --- |
-| GK68 HE | `gk68 identity` | `70-gk68.rules` |
-| GK64 | `gk68 semitek-identity` | `70-semitek.rules` |
-| IF68 | `gk68 if68-read` | `70-if68.rules` |
-| UT47.2 | `gk68 ut472-read` | `70-ut472.rules` |
+| Board | Inspect |
+| --- | --- |
+| GK68 HE | `gk68 identity` |
+| GK64 | `gk68 semitek-identity` |
+| IF68 | `gk68 if68-read` |
+| UT47.2 | `gk68 ut472-read` |
 
 Closing the window keeps the app in the tray. Click the icon, or start the app
 again, to bring the window back. To end it, use Quit in the tray menu or at the

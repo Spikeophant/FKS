@@ -16,7 +16,7 @@ use std::ffi::{CString, c_int, c_void};
 use std::io::Error;
 use std::time::{Duration, Instant};
 
-const SEMITEK: Usb = Usb {
+pub const SEMITEK: Usb = Usb {
     name: "Semitek GK6X",
     vendor: "1ea7",
     id: "0907",
@@ -172,7 +172,7 @@ impl Device {
         let ptr = unsafe { crate::hid_open_path(path.as_ptr()) };
         if ptr.is_null() {
             return Err(Error::other(format!(
-                "Cannot open {}. Install 70-semitek.rules and plug the keyboard in again",
+                "Cannot open {}. Is access allowed? See the README",
                 found.0
             )));
         }

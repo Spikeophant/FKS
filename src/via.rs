@@ -178,7 +178,7 @@ impl Device {
         let ptr = unsafe { crate::hid_open_path(path.as_ptr()) };
         if ptr.is_null() {
             return Err(Error::other(format!(
-                "Cannot open {}. Install its udev rule and plug the {} in again",
+                "Cannot open {}. Is access to the {} allowed? See the README",
                 found.0, usb.name
             )));
         }

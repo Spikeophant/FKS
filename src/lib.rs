@@ -1,5 +1,6 @@
 //! Everything that talks to or interprets the GK68. The CLI and the GUI both
 //! use this. Raw sending stays private: callers can only pass checked frames.
+pub mod access;
 pub mod chatter;
 pub mod decode;
 pub mod diff;
@@ -48,7 +49,7 @@ pub struct Usb {
     pub descriptor: &'static [u8],
 }
 
-const GK68: Usb = Usb {
+pub const GK68: Usb = Usb {
     name: "GK68",
     vendor: "3151",
     id: "5030",
@@ -138,7 +139,7 @@ impl Device {
         // The path remains NUL-terminated for the duration of the call.
         let ptr = unsafe { hid_open_path(path.as_ptr()) };
         if ptr.is_null() {
-            return Err(io::Error::other("Cannot open hidraw, check uaccess"));
+            return Err(io::Error::other("Cannot open the keyboard. Is access allowed? See the README"));
         }
         let dev = Self(ptr, turn);
         if &discover()? != found {

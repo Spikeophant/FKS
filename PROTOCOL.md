@@ -32,9 +32,9 @@ Xre and Common68 layout are separate candidates excluded by that entry.
 
 Observed USB 3151:5030 bcdDevice 0405. Interface 00 keyboard, 01 composite
 input, 02 vendor usage FFFF:0002, unnumbered 64-byte feature. Match the interface and descriptor.
-Neither the hidraw number nor the serial reliably identifies a device. The installed
-70-gk68.rules uses Fedora's 60-persistent-hidraw properties and active-seat
-uaccess. This ACL allows writes at OS level. The Rust library restricts commands.
+Neither the hidraw number nor the serial reliably identifies a device. The udev rules
+match the USB attributes themselves, since the ID_ properties of hidraw devices need a recent
+udev, and use active-seat uaccess. This ACL allows writes at OS level. The Rust library restricts commands.
 
 ### Wire format
 

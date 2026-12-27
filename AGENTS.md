@@ -20,6 +20,9 @@ live-run rules separately before touching any connected keyboard.
 - Keep original captures private, immutable by convention and outside git.
   The partial snapshot does not authorize edits. Before future writes, verify
   backup coverage and recovery for the affected state.
+- The app adds its udev rule only after the user pressed the button, through the password
+  dialog of the system (src/access.rs). Agents never install it or change permissions.
+- The first change to each model asks once in the app (gui/src/access.rs). Do not go around it.
 - Test offline first with cargo test --locked. Keep live tests separate. Close
   other configurators during captures. No concurrent device requests.
 - Files in git say "the owner", never a name. No emails, machine names, home paths or

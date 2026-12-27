@@ -1,5 +1,6 @@
 //! Shows the keys and lighting the board really holds, and changes them.
 //! Every write goes through the library's own set and restore functions.
+mod access;
 mod background;
 mod board;
 mod gk64;
@@ -52,6 +53,8 @@ enum Keyboard {
 }
 
 impl Keyboard {
+    const ALL: [Keyboard; 4] = [Keyboard::Gk68, Keyboard::If68, Keyboard::Gk64, Keyboard::Ut472];
+
     fn name(self) -> &'static str {
         match self {
             Keyboard::Gk68 => "GK68",
@@ -78,7 +81,7 @@ fn plugged() -> Vec<Keyboard> {
         Keyboard::If68 | Keyboard::Ut472 => keyboard.via().is_some_and(gk68::via::attached),
         Keyboard::Gk64 => gk68::semitek::attached(),
     };
-    [Keyboard::Gk68, Keyboard::If68, Keyboard::Gk64, Keyboard::Ut472].into_iter().filter(there).collect()
+    Keyboard::ALL.into_iter().filter(there).collect()
 }
 
 /// What is plugged in, every second. Only once it is the same twice, since a new
@@ -86,14 +89,23 @@ fn plugged() -> Vec<Keyboard> {
 fn watch() -> impl iced::futures::Stream<Item = Message> {
     let (events, stream) = iced::futures::channel::mpsc::unbounded();
     std::thread::spawn(move || {
-        let mut last = plugged();
+        let look = || {
+            let plugged = plugged();
+            (access::locked(&plugged), plugged)
+        };
+        let mut last = look();
         loop {
             std::thread::sleep(std::time::Duration::from_secs(1));
-            let now = plugged();
-            if now == last && events.unbounded_send(Message::Seen(now.clone())).is_err() {
+            let now = look();
+            let steady = now == last;
+            last = now;
+            let (locked, now) = last.clone();
+            if steady && events.unbounded_send(Message::Access(access::Edit::Locked(locked))).is_err() {
                 break;
             }
-            last = now;
+            if steady && events.unbounded_send(Message::Seen(now)).is_err() {
+                break;
+            }
         }
     });
     stream
@@ -185,6 +197,13 @@ struct App {
     /// Telling them now.
     explaining: bool,
     live: live::Live,
+    /// Those that only an administrator may open.
+    locked: Vec<Keyboard>,
+    setup: access::Setup,
+    /// Those the user agreed to change.
+    accepted: Vec<Keyboard>,
+    /// Waits for that.
+    asked_write: Option<Order>,
 
     /// The one on display. The rest of this struct is about the GK68, except
     /// the seven fields after this one and those before it.
@@ -268,6 +287,10 @@ enum Message {
     /// A window is gone, asked for or not.
     Closed(window::Id),
     Outside(Outside),
+    Access(access::Edit),
+    /// Go on with the first change to a keyboard, or not.
+    Accept,
+    Decline,
     Live(live::Edit),
     LiveNews(live::News),
     Nothing,
@@ -297,6 +320,10 @@ impl App {
             explained: [false; 2],
             explaining: false,
             live: live::Live::default(),
+            locked: vec![],
+            setup: access::Setup::default(),
+            accepted: vec![],
+            asked_write: None,
             keyboard: Keyboard::Gk68,
             plugged: vec![Keyboard::Gk68],
             gk64: gk64::Status::Reading,
@@ -332,6 +359,8 @@ impl App {
         app.keyboard = app.plugged.first().copied().unwrap_or(app.keyboard);
         app.explained = [false, true].map(|tray| explained_file(tray).is_ok_and(|file| file.exists()));
         app.live = live::Live::load();
+        app.locked = access::locked(&app.plugged);
+        app.accepted = access::accepted();
         let open = app.open_window();
         let live = app.follow_live();
         (app, Task::batch([open, live, Task::done(Message::Read)]))
@@ -428,6 +457,10 @@ impl App {
     }
 
     fn write(&mut self, order: Order) -> Task<Message> {
+        if !self.accepted.contains(&order.kind().keyboard()) {
+            self.asked_write = Some(order);
+            return Task::none();
+        }
         let (answer, answers) = channel();
         self.outcome = None;
         self.job = Some(Job {
@@ -569,6 +602,9 @@ impl App {
             self.live.hear(news);
             return Task::none();
         }
+        if let Message::Access(edit) = message {
+            return self.access(edit);
+        }
         if self.job.is_some() && !about_write {
             return Task::none();
         }
@@ -586,6 +622,10 @@ impl App {
             return Task::none();
         }
         // Anything else in between takes the question back.
+        if matches!(message, Message::Accept) {
+            return self.accept();
+        }
+        self.asked_write = None;
         let asked = self.asked_paint.take();
         if !matches!(message, Message::Copy) {
             self.copied = false;
@@ -629,7 +669,7 @@ impl App {
                 }
                 self.plugged = list;
             }
-            Message::Seen(_) => {}
+            Message::Seen(_) | Message::Decline => {}
             Message::ViaLoaded(Ok(state)) => {
                 self.via_edits.drop_done(&state);
                 self.via = via::Status::Ready(state);
@@ -820,7 +860,7 @@ impl App {
                     return self.follow_live();
                 }
             }
-            Message::Outside(_) | Message::LiveNews(_) | Message::Nothing => unreachable!("handled above"),
+            Message::Outside(_) | Message::LiveNews(_) | Message::Access(_) | Message::Accept | Message::Nothing => unreachable!("handled above"),
         }
         Task::none()
     }
@@ -929,6 +969,7 @@ impl App {
         };
         let (dot, state) = match () {
             _ if self.job.is_some() => (ORCHID, "Writing to the keyboard"),
+            _ if self.is_locked() => (ORCHID, "No access yet"),
             _ if reading => (LILAC, "Reading the keyboard..."),
             _ if self.plugged.is_empty() => (MUTED, "No keyboard found"),
             _ if failed => (ERROR, "Not connected"),
@@ -951,6 +992,7 @@ impl App {
         .align_y(Center);
         let body = match &self.status {
             _ if let Some(job) = &self.job => writing(job),
+            _ if self.is_locked() => access::view(self),
             _ if self.live.open => live::view(self),
             _ if self.plugged.is_empty() => {
                 note("Plug in a GK68, IF68, GK64 or UT47.2 by USB. It shows up here by itself.", MUTED)
@@ -997,8 +1039,9 @@ impl App {
         }
         let page = container(page.push(body)).padding(24).width(Fill).height(Fill);
         // Writing and the explanation of closing go first.
-        let guide = live::guide(self).filter(|_| self.job.is_none() && !self.explaining);
-        iced::widget::stack![page].push(guide).into()
+        let guide = live::guide(self).filter(|_| self.job.is_none() && !self.explaining && !self.is_locked());
+        let question = access::question(self).filter(|_| self.job.is_none() && !self.explaining);
+        iced::widget::stack![page].push(guide).push(question).into()
     }
 
     fn result<'a>(&'a self, result: &'a Result<&str, String>, reading: bool) -> Element<'a, Message> {
@@ -1533,6 +1576,9 @@ mod tests {
         assert!(!has(&app, "Got it"), "it is not on yet");
         click(&mut app, "I understand, turn it on");
         // The keys were not read yet.
+        app.locked = vec![Keyboard::If68];
+        assert!(!has(&app, "Got it"), "it cannot run yet");
+        app.locked.clear();
         assert!(has(&app, "Fn+P") && has(&app, "That is the factory setting. Your keys could not be read just now."));
         // No key has the action, as the fixture has it.
         let mut state = via_state();
@@ -1555,6 +1601,64 @@ mod tests {
         click(&mut app, "On");
         click(&mut app, "I understand, turn it on");
         assert!(!has(&app, "Got it"));
+    }
+
+    #[test]
+    fn a_locked_keyboard_asks_for_access() {
+        let mut app = ready();
+        let locked = |list: &[Keyboard]| Message::Access(access::Edit::Locked(list.into()));
+        let has = |app: &App, words: &str| ui(app).find(words).is_ok();
+        // Another one does not get in the way.
+        let _ = app.update(locked(&[Keyboard::If68]));
+        assert!(!has(&app, "Allow access"));
+        plug(&mut app, &[Keyboard::If68]);
+        assert!(has(&app, "Allow access to the IF68") && has(&app, "No access yet"));
+        let _ = app.update(Message::ViaLoaded(Err("Cannot open".into())));
+        click(&mut app, "Allow access");
+        assert!(has(&app, "Waiting for the password...") && !has(&app, "Allow access"));
+        let _ = app.update(Message::Access(access::Edit::Ended(Err("No password".into()))));
+        assert!(has(&app, "No password"));
+        click(&mut app, "Try again");
+        let _ = app.update(Message::Access(access::Edit::Ended(Ok(()))));
+        assert!(!has(&app, "Try again") && app.is_locked());
+        // It is read as soon as it can be, but never twice at once.
+        let _ = app.update(locked(&[]));
+        assert!(!app.is_locked() && app.reading());
+        plug(&mut app, &[Keyboard::If68]);
+        let _ = app.update(locked(&[Keyboard::If68]));
+        assert!(app.reading());
+        let _ = app.update(locked(&[]));
+        assert!(app.is_locked(), "a read is still running");
+        let _ = app.update(Message::ViaLoaded(Err("Cannot open".into())));
+        let _ = app.update(locked(&[]));
+        assert!(!app.is_locked() && app.reading());
+    }
+
+    #[test]
+    fn the_first_change_to_a_keyboard_is_agreed_to() {
+        let mut app = ready();
+        app.accepted.clear();
+        let clock = || writer::Order::Clock;
+        let has = |app: &App, words: &str| ui(app).find(words).is_ok();
+        let _ = app.write(clock());
+        assert!(app.job.is_none() && has(&app, "Before the first change to your IF68"));
+        click(&mut app, "Cancel");
+        assert!(app.job.is_none() && !has(&app, "Cancel") && app.accepted.is_empty());
+        // One that is unplugged meanwhile is not changed.
+        let _ = app.write(clock());
+        plug(&mut app, &[Keyboard::Gk64]);
+        let _ = app.update(Message::Accept);
+        assert!(app.job.is_none() && app.accepted.is_empty());
+        let _ = app.write(clock());
+        click(&mut app, "I understand, change it");
+        assert!(app.job.is_some() && app.accepted == [Keyboard::If68]);
+        app.job = None;
+        let _ = app.write(clock());
+        assert!(app.job.is_some(), "asked once");
+        app.job = None;
+        // The others ask for themselves.
+        let _ = app.write(Order::Debounce(3));
+        assert!(app.job.is_none() && has(&app, "Before the first change to your GK68"));
     }
 
     #[test]
@@ -1617,6 +1721,7 @@ mod tests {
         let mut main = BASE.to_vec();
         main[CAPS] = 0x2900;
         let mut app = App::new(Status::Reading);
+        app.accepted = Keyboard::ALL.into();
         let _ = app.update(loaded(main));
         app
     }
@@ -3197,6 +3302,15 @@ mod tests {
             let _ = app.update(Message::Live(edit));
         }
         draw(&app, "live-guide");
+        let _ = app.update(Message::Access(access::Edit::Locked(vec![Keyboard::If68])));
+        draw(&app, "access");
+        app.locked.clear();
+        app.live.open = false;
+        app.accepted.clear();
+        let _ = app.write(Order::Clock);
+        draw(&app, "first-change");
+        app.accepted = Keyboard::ALL.into();
+        app.live.open = true;
         let _ = app.update(Message::Live(live::Edit::Turn(gk68_live::Kind::Screen, None)));
         let _ = app.update(Message::Live(live::Edit::Open));
         plug(&mut app, &[Keyboard::If68]);

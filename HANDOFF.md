@@ -51,6 +51,12 @@ the knob. The test stored unchanged lighting, so persistence was verified
 separately by changing lighting in the GUI and reconnecting USB. The CLI
 clock test displayed the correct local time.
 
+### Keyboard access
+
+On 2026-12-27, `udevadm test` with the new rules file matched interface 01 of the IF68 and of its
+screen, and none of their other interfaces. Installing it through the password dialog, other
+distributions, and systems without logind were not tested.
+
 ### Screen streaming
 
 | Wired test on 2026-12-24 | Observation |
