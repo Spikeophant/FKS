@@ -70,6 +70,13 @@ read-only first check, run the command for your board.
 | IF68 | `gk68 if68-read` | `70-if68.rules` |
 | UT47.2 | `gk68 ut472-read` | `70-ut472.rules` |
 
+Closing the window keeps the app in the tray. Click the icon, or start the app
+again, to bring the window back. To end it, use Quit in the tray menu or at the
+top of the window. On desktops without a tray, such as GNOME without an
+extension, closing the window quits. While the window is closed, the app leaves
+the keyboards to other programs. A change that waits for a typed confirmation
+is undone before the window closes or the app quits.
+
 The GUI includes CyberPastel. To add [GMK Metropolis](themes/gmk-metropolis.json),
 run the following from the checkout and restart the GUI.
 
@@ -364,3 +371,7 @@ cargo clippy --workspace --locked --all-targets -- -D warnings
 ```
 
 These checks do not exercise live hardware. Run live tests separately.
+
+## License
+
+[MIT](LICENSE).

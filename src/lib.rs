@@ -262,9 +262,8 @@ pub fn save(path: &str, data: &Value) -> Result<()> {
     result.and(cleanup)
 }
 
-/// A new file name under the user's state directory for the replaced setting.
-/// Private to the user. Made if it is not there.
-fn state_dir() -> Result<PathBuf> {
+/// Where this program keeps its own files. Private to the user. Made if it is not there.
+pub fn state_dir() -> Result<PathBuf> {
     let base = match (std::env::var("XDG_STATE_HOME"), std::env::var("HOME")) {
         (Ok(dir), _) if dir.starts_with('/') => PathBuf::from(dir),
         (_, Ok(home)) if home.starts_with('/') => PathBuf::from(home).join(".local/state"),

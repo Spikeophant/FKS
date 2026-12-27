@@ -10,6 +10,9 @@ live-run rules separately before touching any connected keyboard.
 
 ## Shared safety rules
 
+- This is for other people to install, on any Linux desktop. Do not rely on one distribution,
+  desktop, tray, systemd or the owner's setup. Where the owner accepted a risk for their
+  own boards, every other user has to accept it in the app first.
 - Only keyboards that can be programmed are supported, as the owner decided on 2026-12-25. No
   remapping on the computer instead.
 - Match the exact USB interface and feature descriptor. Confirm identity before

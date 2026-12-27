@@ -1,5 +1,6 @@
 //! Shows the keys and lighting the board really holds, and changes them.
 //! Every write goes through the library's own set and restore functions.
+mod background;
 mod board;
 mod gk64;
 mod lighting;
@@ -20,6 +21,7 @@ use iced::widget::{button, column, combo_box, container, responsive, row, scroll
 use iced::{Background, Border, Center, Color, Element, Fill, Size, Task, Theme, border, clipboard, theme, window};
 use std::collections::BTreeMap;
 use std::sync::mpsc::{Sender, channel};
+use background::Outside;
 use lighting::{Draft, Pick};
 use settings::Settings;
 use writer::{Backup, Event, Kind, Order};
@@ -159,12 +161,31 @@ struct Job {
     typed: String,
     wrong: bool,
     answered: bool,
-    closing: bool,
+    /// What to do once it ends.
+    leaving: Option<Leaving>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Leaving {
+    /// The window was closed.
+    Close,
+    Quit,
+    /// The session ends, so nothing can wait for an answer.
+    Stop,
 }
 
 struct App {
+    /// None while only the tray icon is there.
+    window: Option<window::Id>,
+    /// Whether there is a tray icon to come back from. Without one, closing quits.
+    tray: bool,
+    /// Whether the user knows that closing keeps the app running.
+    explained: bool,
+    /// Telling them now.
+    explaining: bool,
+
     /// The one on display. The rest of this struct is about the GK68, except
-    /// the seven fields after this one.
+    /// the seven fields after this one and the four before it.
     keyboard: Keyboard,
     /// The one on display first, then others, which are only mentioned.
     plugged: Vec<Keyboard>,
@@ -239,6 +260,18 @@ enum Message {
     Confirm,
     Cancel,
     Close,
+    /// Closes the window after the explanation.
+    Understood,
+    Quit,
+    /// A window is gone, asked for or not.
+    Closed(window::Id),
+    Outside(Outside),
+    Nothing,
+}
+
+/// There once the user was told that closing keeps the app running.
+fn explained_file() -> std::io::Result<std::path::PathBuf> {
+    Ok(gk68::state_dir()?.join("tray-explained"))
 }
 
 fn read_board() -> Result<Board, String> {
@@ -254,6 +287,11 @@ fn read_board() -> Result<Board, String> {
 impl App {
     fn new(status: Status) -> Self {
         Self {
+            // Replaced by the real one at the start.
+            window: Some(window::Id::unique()),
+            tray: false,
+            explained: false,
+            explaining: false,
             keyboard: Keyboard::Gk68,
             plugged: vec![Keyboard::Gk68],
             gk64: gk64::Status::Reading,
@@ -287,7 +325,91 @@ impl App {
         app.gk64_edits = gk64::Edits::new(dir.map(|dir| dir.join("layers")).as_deref());
         app.plugged = plugged();
         app.keyboard = app.plugged.first().copied().unwrap_or(app.keyboard);
-        (app, Task::done(Message::Read))
+        app.explained = explained_file().is_ok_and(|file| file.exists());
+        let open = app.open_window();
+        (app, Task::batch([open, Task::done(Message::Read)]))
+    }
+
+    fn open_window(&mut self) -> Task<Message> {
+        let (id, open) = window::open(window::Settings {
+            size: Size::new(1130.0, 860.0),
+            // Closing goes through update, so a pending change is undone first.
+            exit_on_close_request: false,
+            ..Default::default()
+        });
+        self.window = Some(id);
+        open.discard()
+    }
+
+    /// Shows the window, for the tray or a second launch.
+    fn open(&mut self) -> Task<Message> {
+        if let Some(id) = self.window {
+            if let Some(job) = &mut self.job
+                && job.leaving == Some(Leaving::Close)
+            {
+                job.leaving = None;
+            }
+            let look = window::request_user_attention(id, Some(window::UserAttention::Informational));
+            return Task::batch([window::minimize(id, false), window::gain_focus(id), look]);
+        }
+        let open = self.open_window();
+        // The keyboard was not followed meanwhile. Never two reads at once.
+        if self.job.is_some() || self.reading() {
+            return open;
+        }
+        Task::batch([open, Task::done(Message::Read)])
+    }
+
+    /// Whether closing now would first explain the tray.
+    fn must_explain(&self) -> bool {
+        self.tray && !self.explained && self.window.is_some()
+    }
+
+    /// Closes the window, or quits if nothing could bring it back. Not during a write.
+    fn close(&mut self) -> Task<Message> {
+        if !self.tray {
+            return iced::exit();
+        }
+        if self.must_explain() && !self.explaining {
+            self.explaining = true;
+            return Task::none();
+        }
+        let told = std::mem::take(&mut self.explaining);
+        self.explained |= told;
+        let close = self.window.take().map_or(Task::none(), window::close);
+        if !told {
+            return close;
+        }
+        // In a task, so tests leave no file. If it fails, they are told once more.
+        let remember = async { _ = explained_file().and_then(std::fs::File::create) };
+        Task::batch([close, Task::perform(remember, |()| Message::Nothing)])
+    }
+
+    /// Ends a write early, undoing what was not confirmed. False if there is none.
+    fn leave_job(&mut self, leaving: Leaving) -> bool {
+        let Some(job) = &mut self.job else {
+            return false;
+        };
+        // Closing the window does not take back a quit.
+        if leaving != Leaving::Close || job.leaving.is_none() {
+            job.leaving = Some(leaving);
+        }
+        self.answer(false);
+        true
+    }
+
+    fn outside(&mut self, event: Outside) -> Task<Message> {
+        match event {
+            Outside::Open => return self.open(),
+            Outside::Tray(there) => {
+                self.tray = there;
+                self.explaining &= there;
+            }
+            Outside::Quit if !self.leave_job(Leaving::Quit) => return iced::exit(),
+            Outside::Stop if !self.leave_job(Leaving::Stop) => return iced::exit(),
+            Outside::Quit | Outside::Stop => (),
+        }
+        Task::none()
     }
 
     fn write(&mut self, order: Order) -> Task<Message> {
@@ -307,7 +429,7 @@ impl App {
             typed: String::new(),
             wrong: false,
             answered: false,
-            closing: false,
+            leaving: None,
         });
         // The thread starts only when iced runs the task, so tests never write.
         Task::future(async move { writer::start(order, answers) })
@@ -353,9 +475,13 @@ impl App {
             self.undo.push(Backup { kind: job.kind, path });
         }
         // Stay open for anything that still needs attention.
-        if job.closing && !(failed && (left_changed || job.restoring || stuck)) {
-            return iced::exit();
+        let attention = failed && (left_changed || job.restoring || stuck);
+        match job.leaving {
+            Some(Leaving::Stop) => return iced::exit(),
+            Some(Leaving::Quit) if !attention => return iced::exit(),
+            _ => (),
         }
+        let close = job.leaving == Some(Leaving::Close) && !attention;
         if !failed && job.kind.lighting() {
             self.draft = Draft::default();
         }
@@ -373,6 +499,16 @@ impl App {
         }
         if !failed && job.kind == Kind::Option {
             self.option = None;
+        }
+        if close {
+            let stays = self.must_explain();
+            let task = self.close();
+            if !stays {
+                return task;
+            }
+        } else if self.window.is_none() {
+            // It went away by itself, and this has to be seen.
+            return self.open();
         }
         // The keys did not change, so what did is enough, and quick to read.
         if let (Some(lights), Status::Ready(board)) = (job.lights, &mut self.status) {
@@ -411,11 +547,20 @@ impl App {
                 | Message::Confirm
                 | Message::Cancel
                 | Message::Close
+                | Message::Closed(_)
+                | Message::Outside(_)
         );
         if self.job.is_some() && !about_write {
             return Task::none();
         }
-        // Comes by itself, so it must not take back a question.
+        // These come by themselves, so they must not take back a question.
+        if let Message::Outside(event) = message {
+            return self.outside(event);
+        }
+        // Without a window the keyboards are left to other programs.
+        if matches!(message, Message::Nothing) || (matches!(message, Message::Seen(_)) && self.window.is_none()) {
+            return Task::none();
+        }
         if let (Message::Seen(list), false) = (&message, self.reading())
             && self.sorted(list.clone()) == self.plugged
         {
@@ -637,13 +782,21 @@ impl App {
                 }
             }
             Message::Cancel => self.answer(false),
-            Message::Close => {
-                let Some(job) = &mut self.job else {
-                    return iced::exit();
-                };
-                job.closing = true;
-                self.answer(false);
+            Message::Close | Message::Understood => {
+                if !self.leave_job(Leaving::Close) {
+                    return self.close();
+                }
             }
+            Message::Quit => return self.outside(Outside::Quit),
+            // Ours are forgotten before they close, so this one was not asked for.
+            Message::Closed(id) if self.window == Some(id) => {
+                self.window = None;
+                if !self.leave_job(Leaving::Close) {
+                    return self.close();
+                }
+            }
+            Message::Closed(_) => {}
+            Message::Outside(_) | Message::Nothing => unreachable!("handled above"),
         }
         Task::none()
     }
@@ -738,6 +891,11 @@ impl App {
         }
     }
 
+    /// There is only one window.
+    fn view_in(&self, _: window::Id) -> Element<'_, Message> {
+        self.view()
+    }
+
     fn view(&self) -> Element<'_, Message> {
         let reading = self.reading();
         let failed = match self.keyboard {
@@ -762,6 +920,8 @@ impl App {
             space::horizontal().into(),
             plain("Read again", (!reading && self.job.is_none()).then_some(Message::Read)),
         ])
+        // Without a tray icon, closing the window does that.
+        .push(self.tray.then(|| plain("Quit", self.job.is_none().then_some(Message::Quit))))
         .spacing(10)
         .align_y(Center);
         let body = match &self.status {
@@ -779,6 +939,15 @@ impl App {
             Status::Ready(board) => responsive(|room| self.board(board, room)).into(),
         };
         let mut page = column![header].spacing(18);
+        if self.explaining && self.job.is_none() {
+            let words = "Closing the window keeps the app running. Click its icon in the tray, or start the app \
+                again, to bring the window back. Quit is in the tray menu and at the top of this window.";
+            page = page.push(card(column![
+                heading("Still there in the tray"),
+                text(words).size(14),
+                row![plain("Close window", Some(Message::Understood)), plain("Quit instead", Some(Message::Quit))].spacing(10),
+            ]));
+        }
         if let [shown, others @ ..] = &self.plugged[..]
             && !others.is_empty()
         {
@@ -1164,20 +1333,28 @@ fn cyberpastel() -> Theme {
     Theme::custom("CyberPastel", palette)
 }
 
-fn main() -> iced::Result {
-    let result = iced::application(App::start, App::update, App::view)
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // Held until the last write is over, so a new one waits for that.
+    let Some(_instance) = background::claim()? else {
+        println!("The app is running already. Its window was asked to show.");
+        return Ok(());
+    };
+    background::catch_signals()?;
+    // A daemon goes on without a window.
+    let result = iced::daemon(App::start, App::update, App::view_in)
         .title("GK68")
-        .theme(|_: &App| cyberpastel())
-        .window_size((1130.0, 860.0))
-        // Closing goes through update, so a pending change is undone first.
-        .exit_on_close_request(false)
+        .theme(|_: &App, _| cyberpastel())
         .subscription(|_: &App| {
-            let close = window::close_requests().map(|_| Message::Close);
-            iced::Subscription::batch([close, iced::Subscription::run(watch)])
+            iced::Subscription::batch([
+                window::close_requests().map(|_| Message::Close),
+                window::close_events().map(Message::Closed),
+                iced::Subscription::run(watch),
+                iced::Subscription::run(background::events).map(Message::Outside),
+            ])
         })
         .run();
     writer::finish();
-    result
+    Ok(result?)
 }
 
 #[cfg(test)]
@@ -1217,6 +1394,74 @@ mod tests {
 
     fn settings() -> Settings {
         Settings { switches: Ok(Switches::Mechanical), ..settings::read(&mut fake()) }
+    }
+
+    #[test]
+    fn closing_keeps_it_running_only_with_a_tray() {
+        let mut app = ready();
+        app.window = Some(window::Id::unique());
+        let exits = |task: Task<Message>| {
+            let stream = iced_test::runtime::task::into_stream(task);
+            stream.is_some_and(|stream| {
+                block_on_stream(stream).any(|action| matches!(action, iced_test::runtime::Action::Exit))
+            })
+        };
+        assert!(exits(app.update(Message::Close)));
+        assert!(app.window.is_some());
+        let _ = app.update(Message::Outside(Outside::Tray(true)));
+        // Told once, and still open until then.
+        assert!(!exits(app.update(Message::Close)));
+        assert!(app.explaining && app.window.is_some());
+        click(&mut app, "Close window");
+        assert!(app.window.is_none() && app.explained && !app.explaining);
+        // Hidden, it leaves the keyboards alone.
+        let _ = app.update(Message::Seen(vec![Keyboard::If68]));
+        assert!(app.keyboard == Keyboard::Gk68 && !app.reading());
+        let _ = app.update(Message::Outside(Outside::Open));
+        assert!(app.window.is_some());
+        let _ = app.update(Message::Close);
+        assert!(app.window.is_none(), "told already");
+        assert!(exits(app.update(Message::Outside(Outside::Quit))));
+    }
+
+    #[test]
+    fn a_question_survives_what_comes_from_outside() {
+        let mut app = ready();
+        app.asked_paint = Some(Paint::Dazzle);
+        let _ = app.update(Message::Outside(Outside::Tray(true)));
+        assert!(app.asked_paint.is_some());
+    }
+
+    #[test]
+    fn leaving_waits_for_the_undo() {
+        for (event, hidden) in [(Message::Close, true), (Message::Outside(Outside::Quit), false), (Message::Outside(Outside::Stop), false)] {
+            let dev = fake();
+            let (mut app, order) = applying();
+            (app.window, app.tray, app.explained) = (Some(window::Id::unique()), true, true);
+            drive(&mut app, &dev, order, |app| {
+                let _ = app.update(event.clone());
+                // Closing after that changes nothing.
+                let _ = app.update(Message::Close);
+                assert!(app.window.is_some() && app.job.as_ref().unwrap().answered);
+            });
+            assert_eq!((dev.main(), dev.writes()), (BASE.to_vec(), 2));
+            assert_eq!(app.window.is_none(), hidden, "{event:?}");
+            assert!(!matches!(app.status, Status::Reading));
+        }
+    }
+
+    #[test]
+    fn a_failed_undo_brings_a_lost_window_back() {
+        let dev = Fake { accept: 1, ..fake() };
+        let (mut app, order) = applying();
+        let id = window::Id::unique();
+        (app.window, app.tray, app.explained) = (Some(id), true, true);
+        drive(&mut app, &dev, order, |app| {
+            let _ = app.update(Message::Closed(id));
+            assert!(app.window.is_none());
+        });
+        assert!(app.window.is_some() && matches!(app.outcome, Some(Err(_))));
+        std::fs::remove_file(app.undo.last().unwrap().path.clone()).unwrap();
     }
 
     /// Synthetic: factory keys, with Caps Lock already sending Esc.
@@ -2785,6 +3030,9 @@ mod tests {
             assert!(shot.matches_image(format!("{dir}/{name}.png")).unwrap());
         };
         draw(&app, "keys");
+        (app.tray, app.explaining) = (true, true);
+        draw(&app, "tray");
+        app.explaining = false;
         plug(&mut app, &[Keyboard::If68]);
         let _ = app.update(Message::ViaLoaded(via::read(&gk68::if68::IF68).or_else(|_| Ok(via_state()))));
         for (n, name) in ["if68", "if68-mac", "if68-fn"].iter().enumerate() {

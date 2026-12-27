@@ -92,3 +92,12 @@ change before sending firmware. The keyboard no longer enumerated after a
 reconnect. Erasure is suspected. No recovery has been verified. See the
 [protocol notes](PROTOCOL.md) for the evidence. Do not treat the build as
 a supported upgrade.
+
+## Tray and closing
+
+On 2026-12-27, tested on X11 (Xwayland on COSMIC) with every keyboard hidden from
+the app, a private D-Bus session and a stand-in tray. Passed: the first close
+explains and the second hides, a second launch and a tray click bring the window
+back, Quit in the tray menu, SIGTERM with and without a window, and closing
+without a tray quits. Not tested: native Wayland windows, real trays on COSMIC,
+KDE and GNOME, a real logout, and closing during a write on a real keyboard.
