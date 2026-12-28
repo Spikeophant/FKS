@@ -153,8 +153,8 @@ app remembers the choices in `~/.config/gk68/live.json` and starts them again wi
 
 The app switches the GK64 and GK68 by itself. The IF68 only changes pages from its own
 keys, so the app tells you what to press after you turn a page on. If you moved those
-keys, it names the ones your keyboard has now. The live page is in every GIF slot. Uploads
-to the picture page, as `if68-picture-test` does, can damage the other pictures. Turning
+keys, it names the ones your keyboard has now. The live page is in every GIF slot. This
+app does not touch the picture page, but an upload there can damage other pictures. Turning
 to a damaged one can hang the screen on white, where Fn combos no longer help. Unplug the
 keyboard and plug it in again. If it stays stuck, leave it unplugged for 10 seconds with
 the battery switched off.
@@ -214,48 +214,28 @@ gk68 theme themes/cyberpastel.json
 gk68 theme themes/cyberpastel.json --slot 4
 ```
 
-### Configure and recover
+### Settings and backups
 
-The CLI
-examples below write to the keyboard. Setters save recovery data under
-`$XDG_STATE_HOME/gk68` or `~/.local/state/gk68` and print the corresponding
-restore command where applicable. Use the file printed by the setter.
+Change settings in the app. Every change saves what was there before under
+`$XDG_STATE_HOME/gk68` or `~/.local/state/gk68`, and **Backups** lists them. If the app
+does not start, the command line goes back to a backup too. These write to the keyboard:
 
-| Task | Command | Recovery |
-| --- | --- | --- |
-| Main lighting | `gk68 rgb-set --mode steady --color 7850DC --brightness 3` | `gk68 rgb-restore FILE` |
-| Per-key theme | `gk68 theme-set themes/cyberpastel.json` | `gk68 theme-restore FILE` |
-| Active profile keys | `gk68 key-set caps=esc` | `gk68 key-restore FILE` |
-| Windows Fn map | `gk68 fn-set up=pageup` | `gk68 fn-restore FILE` |
-| Mac Fn map | `gk68 fn-set --mac up=pageup` | `gk68 fn-restore FILE` |
-| Active profile | `gk68 profile-set 2` | `gk68 profile-set 1` if 1 was active |
-| Switch type (all keys) | `gk68 switch-all mechanical` or `gk68 switch-all magnetic` | Reapply the previous uniform type with `switch-all` |
-| Debounce | `gk68 debounce-set 5` | `gk68 debounce-restore FILE` |
-| Other settings | `gk68 option-set polling 4000` | `gk68 option-restore FILE` |
-
-Avoid changing a mixed switch table. The CLI cannot reconstruct it.
-The retired single-key `switch-set` affected unrelated keys, and
-`switch-restore` only accepts that older command’s backup.
-
-GK68 keymaps are per profile. The CLI changes keys on the active profile only.
-Enter and Fn are locked. Fn maps, lighting and settings are shared across
-profiles. Changes that could interrupt typing may ask you to type a phrase
-to keep them. Follow the prompt and leave the process running for automatic
-undo if confirmation fails.
-
-Lighting accepts `--mode`, `--color`, `--raw-color`, `--brightness`,
-`--speed`, `--option` and `--dazzle` where supported by the mode. Brightness
-and speed use levels 0–4. Themes write picture slot 4 and accept
-`--brightness 1-4`.
-
-`option-set` accepts the following names and values.
-
-| Name | Values |
+| Backup | Command |
 | --- | --- |
-| `polling` | `125`, `250`, `500`, `1000`, `2000`, `4000`, `8000` |
-| `os` | `windows`, `mac` |
-| `wasd-swap` | `on`, `off` |
-| `sleep-bluetooth`, `sleep-wireless`, `deep-sleep-bluetooth` | 1–1080 minutes, subject to timer ordering |
+| `keymap-….json` | `gk68 key-restore FILE` for keys, `gk68 fn-restore FILE` for Fn combos |
+| `rgb-….json` | `gk68 rgb-restore FILE` |
+| `theme-….json` | `gk68 theme-restore FILE` |
+| `switch-all-….json` | `gk68 switch-restore FILE` |
+| `debounce-….json` | `gk68 debounce-restore FILE` |
+| `option-….json` | `gk68 option-restore FILE` |
+
+They do not save the current state first, the app does. `switch-restore` puts back one
+type for all keys and may ask you to type a phrase. It cannot put back a mix of types.
+
+GK68 keymaps are per profile, and keys change on the active profile only.
+Enter and Fn are locked. Fn maps, lighting and settings are shared across
+profiles. Changes that could interrupt typing ask you to type a phrase to keep
+them. Without it, they are undone, so leave the app running until then.
 
 ### Diagnostics
 
@@ -277,10 +257,6 @@ The profile test switches to profile 2 and returns to profile 1. If interrupted,
 The board ignored macro writes, so GK68 macro editing is unsupported.
 `macro-test` is not a general macro editor.
 
-`rgb-paint cyberpastel --write` and `rgb-paint dazzle --write` replace saved
-colors across color-capable effects. Only the currently displayed effect can
-be backed up. Use these only if you can lose the other saved colors.
-
 ## Semitek GK64
 
 ### Saved layer and key counts
@@ -290,8 +266,7 @@ In the GUI, save a theme, keys, Fn combos and macros to layer 3. Fn+R
 toggles that layer. The base layer stays untouched.
 
 **Saving replaces the affected layer 3 data.** There is no known way to
-read the previous contents. The GUI and `semitek-keys`, `semitek-fn` and
-`semitek-layer` remember their writes in
+read the previous contents. The app remembers its writes in
 `~/.local/state/gk68/semitek-layer3.json`. This local record can be stale
 after using another configurator or connecting a different GK64. It contains
 plaintext macros. Keep it private. Put your own layer files in
@@ -310,9 +285,7 @@ gk68 if68-read
 
 For a live write check and recovery, use `gk68 if68-test --write` and
 `gk68 if68-restore FILE`. The test makes small changes and attempts to undo
-them. `gk68 if68-clock --write` sets the screen clock to the computer's local
-time. `gk68 if68-screen-open --write` opens the screen's USB interface and
-lists what appears. The vendor tool has no known close request.
+them.
 
 ### Screen experiments
 
@@ -320,7 +293,6 @@ These commands replace screen content without a backup. They are intended for
 manual hardware testing.
 
 ```fish
-gk68 if68-picture-test --write
 gk68 if68-live-test --write
 gk68 if68-switch-test --write
 gk68 if68-erase-test --write

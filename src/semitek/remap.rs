@@ -111,6 +111,7 @@ fn phrase(plain: &[(usize, u32)]) -> Result<&'static str> {
 impl Change {
     /// KEY=ACTION, as for the GK68. Enter and Fn cannot be named, nor the layer
     /// keys in the Fn map.
+    #[cfg(test)]
     pub fn keys(fn_map: bool, args: &[String]) -> Result<Self> {
         let map = if fn_map { Map::Fn } else { Map::Plain };
         let mut changes = keymap::parse_changes(args)?;
@@ -251,12 +252,12 @@ fn store(dev: &mut impl Port, change: &Change) -> Result<()> {
 
 /// All of them, even if one fails. Plain keys first, they matter most.
 fn undo(dev: &mut impl Port, change: &Change) -> Result<()> {
-    change
-        .tables
-        .iter()
-        .rev()
-        .map(|t| erase(dev, t.0))
-        .fold(Ok(()), |all, one| all.and(one))
+    let mut result = Ok(());
+    for (map, _) in change.tables.iter().rev() {
+        let one = erase(dev, *map);
+        result = result.and(one);
+    }
+    result
 }
 
 /// Stores the tables and changes to layer 3, where `confirm` has a phrase typed.

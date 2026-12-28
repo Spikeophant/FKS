@@ -300,14 +300,6 @@ const PALETTE: [[u8; 3]; 5] = [
 ];
 
 impl Paint {
-    pub fn parse(name: &str) -> Result<Self> {
-        match name {
-            "cyberpastel" => Ok(Self::CyberPastel),
-            "dazzle" => Ok(Self::Dazzle),
-            _ => Err(invalid("Paint with cyberpastel or dazzle")),
-        }
-    }
-
     /// Settings to write in order. The last one is the effect showing now, so
     /// the board ends where it started. Speed and brightness stay as they are.
     pub fn steps(self, now: [u8; 7], was: &'static Mode) -> Result<Vec<([u8; 7], &'static Mode)>> {
@@ -449,7 +441,6 @@ mod tests {
                 .steps([6, 2, 0, 7, 0, 0, 0], by_id(6))
                 .is_err()
         );
-        assert!(Paint::parse("CyberPastel ").is_err());
     }
 
     #[test]

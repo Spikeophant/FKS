@@ -583,12 +583,12 @@ mod tests {
         assert_eq!(steps(3).collect::<Vec<_>>(), [3]);
         assert_eq!(steps(5).collect::<Vec<_>>(), [5]);
         assert_eq!(steps(17).collect::<Vec<_>>(), [5, 10, 15, 17]);
-        assert!(PLAN.main >= 3 && PLAN.main < PLAN.total);
+        const { assert!(PLAN.main >= 3 && PLAN.main < PLAN.total) };
     }
 
     #[test]
     fn the_uptime_agrees_with_proc() {
-        let proc = fs::read_to_string("/proc/uptime").unwrap();
+        let proc = std::fs::read_to_string("/proc/uptime").unwrap();
         let proc: f64 = proc.split(' ').next().unwrap().parse().unwrap();
         assert!((uptime().as_secs_f64() - proc).abs() < 1.0);
     }

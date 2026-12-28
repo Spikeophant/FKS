@@ -51,7 +51,12 @@ impl Frame {
         let mut first = Self::with_length(0x15, 56);
         (first.0[9], first.0[10]) = (gifs, blocks);
         let [low, middle, high, _] = (file.bytes as u32).to_le_bytes();
-        for entry in first.0[11..].chunks_exact_mut(5).take(gifs.into()) {
+        for entry in first.0[11..]
+            .as_chunks_mut::<5>()
+            .0
+            .iter_mut()
+            .take(gifs.into())
+        {
             entry.copy_from_slice(&[file.block, 0, low, middle, high]);
         }
         let mut second = Self::with_length(0x15, 56);
@@ -69,8 +74,9 @@ impl Frame {
     }
 
     fn gif_data(at: usize, chunk: &[u8]) -> Self {
-        let mut out = Self::data(at, chunk);
-        out.0[1] = 0x19;
+        let mut out = Self::with_length(0x19, chunk.len() as u8);
+        out.0[2..5].copy_from_slice(&(at as u32).to_le_bytes()[..3]);
+        out.0[8..8 + chunk.len()].copy_from_slice(chunk);
         out
     }
 }
@@ -101,7 +107,7 @@ const DIGITS: [u8; 10] = [
     0b1111111, 0b1111011,
 ];
 
-/// A large number, a bar that grows, and the corners of the picture test.
+/// A large number, a bar that grows, and a color in each corner.
 fn counter(size: Size, now: u16, last: u16) -> Vec<Rgb> {
     let (width, height) = (usize::from(size.width), usize::from(size.height));
     let mut out: Vec<Rgb> = corners(size)

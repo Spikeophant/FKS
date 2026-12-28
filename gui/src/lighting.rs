@@ -1,5 +1,5 @@
 //! The Lighting tab: a draft of the main lighting, and per-key themes.
-//! Drafts become rgb-set flags, so the library checks them the same way.
+//! Drafts become flags for `rgb::parse`, so the library checks them the same way.
 use crate::{
     App, CYAN, EDGE, ERROR, LILAC, MUTED, Message, ORCHID, PANEL, PURPLE, SUCCESS, TEXT, card,
     chip_button, face, heading, hint, plain, primary,
@@ -91,7 +91,7 @@ impl Draft {
         self.brightness.unwrap_or(now.brightness())
     }
 
-    /// The rgb-set flags for this draft. Fields the mode lacks are left out.
+    /// The flags for this draft. Fields the mode lacks are left out.
     pub fn args(&self, now: &Lights) -> Vec<String> {
         let mode = self.mode(now);
         let mut out = vec!["--mode".to_string(), mode.name.into()];

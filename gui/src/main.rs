@@ -14,7 +14,7 @@ mod writer;
 
 use background::Outside;
 use gk68::decode::{binding, position};
-use gk68::keymap::{FN_MAC, FN_WIN, actions, command, fn_actions, fn_command, is_target, phrase};
+use gk68::keymap::{FN_MAC, FN_WIN, actions, fn_actions, is_target, phrase};
 use gk68::layout::{BASE, MAC, WIN};
 use gk68::live::read_lights;
 use gk68::live_keymap::{Keys, STUCK, read_keys};
@@ -26,8 +26,7 @@ use iced::widget::{
     button, column, combo_box, container, responsive, row, scrollable, space, text, text_input,
 };
 use iced::{
-    Background, Border, Center, Color, Element, Fill, Size, Task, Theme, border, clipboard, theme,
-    window,
+    Background, Border, Center, Color, Element, Fill, Size, Task, Theme, border, theme, window,
 };
 use lighting::{Draft, Pick};
 use settings::Settings;
@@ -299,7 +298,6 @@ enum Message {
     Assign(Choice),
     Unplan(usize),
     Clear,
-    Copy,
     Apply,
     Pick(Pick),
     ResetDraft,
@@ -714,9 +712,7 @@ impl App {
         }
         self.asked_write = None;
         let asked = self.asked_paint.take();
-        if !matches!(message, Message::Copy) {
-            self.copied = false;
-        }
+        self.copied = false;
         match message {
             // Looks first, since it may be another one now.
             Message::Read => {
@@ -786,7 +782,7 @@ impl App {
                 }
             }
             Message::Loaded(Ok(board)) => {
-                // Drop plans the board already has, such as after key-set ran.
+                // Drop plans the board already has, such as after a key-restore.
                 let keys = &board.keys;
                 let maps = keys.layers.iter().chain([&keys.fn_win, &keys.fn_mac]);
                 for (plan, map) in self.plans.iter_mut().zip(maps) {
@@ -824,10 +820,6 @@ impl App {
                 self.plans[self.map()].remove(&i);
             }
             Message::Clear => self.plans[self.map()].clear(),
-            Message::Copy => {
-                self.copied = true;
-                return clipboard::write(self.command());
-            }
             Message::Apply => {
                 if matches!(self.status, Status::Ready(_)) && !self.planned().is_empty() {
                     return self.write(self.order());
@@ -1070,13 +1062,6 @@ impl App {
         match self.view.os() {
             Some(os) => Order::Fn(os, self.changes()),
             None => Order::Keys(self.profile(), self.changes()),
-        }
-    }
-
-    fn command(&self) -> String {
-        match self.view.os() {
-            Some(os) => fn_command(os, &self.changes()),
-            None => command(&self.changes()),
         }
     }
 
@@ -1495,11 +1480,6 @@ impl App {
         if let (true, Err(e)) = (main, phrase(&slots)) {
             return card(out.push(text(e.to_string()).size(13).color(ERROR)));
         }
-        let copy = if self.copied {
-            "Copied"
-        } else {
-            "Copy command"
-        };
         out = out
             .push(hint(if main {
                 "Apply saves the old keys, writes, checks every key, then asks you to type a phrase. \
@@ -1511,15 +1491,7 @@ impl App {
             .push(
                 row![primary("Apply to keyboard", Message::Apply), plain("Clear all", Some(Message::Clear))]
                     .spacing(8),
-            )
-            .push(hint("Or run this in a terminal, in the project folder:"))
-            .push(
-                container(text(self.command()).size(13).color(CYAN))
-                    .padding(10)
-                    .width(Fill)
-                    .style(|_| panel(BG)),
-            )
-            .push(plain(copy, Some(Message::Copy)));
+            );
         card(out)
     }
 }
@@ -2179,7 +2151,7 @@ mod tests {
         click(&mut app, "A");
         assert_eq!(app.selected, Some(9));
         let _ = app.update(Message::Assign(Choice(0x0500)));
-        assert_eq!(app.command(), "target/debug/gk68 key-set \"A=B\"");
+        assert!(matches!(app.order(), Order::Keys(_, changes) if changes == [(9, 0x0500)]));
         assert!(ui(&app).find("A  →  B").is_ok());
         click(&mut app, "Remove");
         assert!(app.planned().is_empty());
@@ -2220,7 +2192,9 @@ mod tests {
             let _ = app.update(Message::Select(82));
             let _ = app.update(Message::Assign(Choice(0x4b00)));
             assert!(app.view == view && ui(&app).find("Fn + Up  →  Page Up").is_ok());
-            assert!(app.command().contains("fn-set"));
+            assert!(
+                matches!(app.order(), Order::Fn(to, changes) if (to, &changes[..]) == (os, &[(82, 0x4b00)]))
+            );
             // A remapped key is named by its place and by what it sends now.
             if let Status::Ready(board) = &mut app.status {
                 board.keys.layers[0][87] = 0x4d00;
@@ -2701,8 +2675,9 @@ mod tests {
         assert!(ui(&app).find("This is what the board shows now.").is_ok());
         let backup = app.undo[0].clone();
         click(&mut app, "Undo last change");
-        drive_via(&mut app, &dev, Order::Restore(backup), |_| panic!());
+        drive_via(&mut app, &dev, Order::Restore(backup.clone()), |_| panic!());
         assert_eq!(dev.state(), via_state());
+        std::fs::remove_file(backup.path).unwrap();
     }
 
     /// Its stock keys that matter here. All others send A or nothing.
@@ -2765,8 +2740,9 @@ mod tests {
         plug(&mut app, &[Keyboard::Ut472]);
         let _ = app.update(Message::ViaLoaded(Ok(dev.state())));
         click(&mut app, "Undo last change");
-        drive_via(&mut app, &dev, Order::Restore(backup), |_| panic!());
+        drive_via(&mut app, &dev, Order::Restore(backup.clone()), |_| panic!());
         assert_eq!(dev.state().layers, ut472_state().layers);
+        std::fs::remove_file(backup.path).unwrap();
 
         let _ = app.update(Message::ViaLoaded(Ok(dev.state())));
         click(&mut app, "Lighting");
@@ -2797,6 +2773,7 @@ mod tests {
         assert!(matches!(app.outcome, Some(Ok(_))), "{:?}", app.outcome);
         let light = dev.state().lighting.unwrap();
         assert_eq!((light.effect, light.hue, light.saturation), (1, 183, 162));
+        std::fs::remove_file(&app.undo[0].path).unwrap();
     }
 
     #[test]
@@ -3580,7 +3557,8 @@ mod tests {
             let _ = app.update(Message::Typed(phrase.into()));
             let _ = app.update(Message::Confirm);
         };
-        let cases: [(&str, fn(&mut App)); 4] = [
+        type Act = fn(&mut App);
+        let cases: [(&str, Act); 4] = [
             ("time out", time_out),
             ("cancel", cancel),
             ("close", close),
@@ -4068,9 +4046,10 @@ mod tests {
     fn a_setting_that_does_not_fit_says_why() {
         let mut app = ready();
         let _ = app.update(Message::Show(View::Settings));
-        let _ = app.update(Message::PickOption(
-            Change::parse("sleep-bluetooth", "30").unwrap(),
-        ));
+        let _ = app.update(Message::PickOption(Change::Sleep(
+            gk68::live_options::Timer::Bluetooth,
+            30,
+        )));
         assert!(
             ui(&app)
                 .find("Bluetooth deep sleep cannot come before Bluetooth sleep")

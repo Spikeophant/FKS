@@ -135,45 +135,6 @@ pub enum Change {
 }
 
 impl Change {
-    pub fn parse(name: &str, value: &str) -> Result<Self> {
-        let switch = || match value {
-            "on" => Ok(true),
-            "off" => Ok(false),
-            _ => Err(Error::other(format!("{name} takes on or off"))),
-        };
-        let minutes = || {
-            let digits = !value.is_empty() && value.bytes().all(|b| b.is_ascii_digit());
-            let n = value
-                .parse()
-                .ok()
-                .filter(|n| digits && (1..=MAX_MINUTES).contains(n));
-            n.ok_or_else(|| Error::other(format!("{name} takes 1 to {MAX_MINUTES} minutes")))
-        };
-        Ok(match name {
-            "polling" => {
-                let code = (0..=6).find(|code| (8000 >> code).to_string() == value);
-                Self::Rate(code.ok_or_else(|| {
-                    Error::other("polling takes 125, 250, 500, 1000, 2000, 4000 or 8000")
-                })?)
-            }
-            "os" => Self::Mac(match value {
-                "windows" => false,
-                "mac" => true,
-                _ => return Err(Error::other("os takes windows or mac")),
-            }),
-            "wasd-swap" => Self::WasdSwap(switch()?),
-            "sleep-bluetooth" => Self::Sleep(Timer::Bluetooth, minutes()?),
-            "sleep-wireless" => Self::Sleep(Timer::Wireless, minutes()?),
-            "deep-sleep-bluetooth" => Self::Sleep(Timer::BluetoothDeep, minutes()?),
-            _ => {
-                return Err(Error::other(
-                    "Options: polling, os, wasd-swap, sleep-bluetooth, \
-                     sleep-wireless, deep-sleep-bluetooth",
-                ));
-            }
-        })
-    }
-
     fn register(self) -> Register {
         match self {
             Self::Rate(_) => Register::Rate,
@@ -215,7 +176,7 @@ impl Change {
             Self::Sleep(timer, _) => {
                 let s = seconds(page, timer as usize);
                 let name = ["Bluetooth sleep", "2.4 GHz sleep", "Bluetooth deep sleep"];
-                let rest = if s % 60 == 0 {
+                let rest = if s.is_multiple_of(60) {
                     String::new()
                 } else {
                     format!(" {} s", s % 60)
@@ -250,7 +211,7 @@ impl Options {
     /// Whole minutes, or None for a value this program does not write.
     pub fn minutes(&self, timer: Timer) -> Option<u16> {
         let s = seconds(&self.0[Register::Sleep as usize], timer as usize);
-        (s >= 60 && s % 60 == 0).then_some(s / 60)
+        (s >= 60 && s.is_multiple_of(60)).then_some(s / 60)
     }
 }
 
@@ -868,18 +829,22 @@ mod tests {
 
     #[test]
     fn frames_match_the_vendor_layout() {
-        for (args, op, at, bytes) in [
-            (["polling", "4000"], 3, 2, &[1][..]),
-            (["polling", "125"], 3, 2, &[6]),
-            (["os", "mac"], 9, 1, &[1]),
-            (["wasd-swap", "on"], 9, 5, &[1]),
-            (["sleep-bluetooth", "5"], 0x11, 8, &[0x2c, 1]),
-            (["sleep-wireless", "1080"], 0x11, 10, &[0x20, 0xfd]),
-            (["deep-sleep-bluetooth", "30"], 0x11, 12, &[8, 7]),
+        for (change, op, at, bytes) in [
+            (Change::Rate(1), 3, 2, &[1][..]),
+            (Change::Rate(6), 3, 2, &[6]),
+            (Change::Mac(true), 9, 1, &[1]),
+            (Change::WasdSwap(true), 9, 5, &[1]),
+            (Change::Sleep(Timer::Bluetooth, 5), 0x11, 8, &[0x2c, 1]),
+            (
+                Change::Sleep(Timer::Wireless, 1080),
+                0x11,
+                10,
+                &[0x20, 0xfd],
+            ),
+            (Change::Sleep(Timer::BluetoothDeep, 30), 0x11, 12, &[8, 7]),
         ] {
             let mut dev = sim();
             let before = dev.registers.clone();
-            let change = Change::parse(args[0], args[1]).unwrap();
             let (result, saved) = set(&mut dev, change, may_stop(change).then_some(true));
             result.unwrap();
             let frame = dev.writes[0];
@@ -934,28 +899,17 @@ mod tests {
     }
 
     #[test]
-    fn odd_arguments_and_values_are_refused() {
-        for (name, value) in [
-            ("polling", "3000"),
-            ("polling", "+125"),
-            ("polling", "0"),
-            ("os", "linux"),
-            ("wasd-swap", "1"),
-            ("auto-os", "on"),
-            ("sleep-bluetooth", "0"),
-            ("sleep-bluetooth", "1081"),
-            ("sleep-wireless", "+5"),
-            ("deep-sleep-wireless", "30"),
-        ] {
-            assert!(Change::parse(name, value).is_err(), "{name} {value}");
-        }
+    fn odd_values_are_refused() {
         // 28 minutes is the deep timer now, so light sleep cannot be later.
         let mut dev = sim();
-        assert!(
-            set(&mut dev, Change::Sleep(Timer::Bluetooth, 29), None)
-                .0
-                .is_err()
-        );
+        for change in [
+            Change::Sleep(Timer::Bluetooth, 29),
+            Change::Sleep(Timer::Bluetooth, 0),
+            Change::Sleep(Timer::BluetoothDeep, 1081),
+            Change::Rate(7),
+        ] {
+            assert!(set(&mut dev, change, None).0.is_err(), "{change:?}");
+        }
         assert!(dev.writes.is_empty());
         for (r, at, value) in [
             (0, 2, 7),

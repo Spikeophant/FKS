@@ -1,6 +1,7 @@
 # Contributor and agent instructions
 
-Rust is the primary CLI. Keep gk68.py as an independent Python hidapi reference.
+The app changes settings. The CLI only reads, tests and goes back to backups, so do not add
+setters to it. Keep gk68.py as an independent Python hidapi reference.
 Read PROTOCOL.md before changing transport or interpreting any field. Update it
 with evidence, distinguishing vendor code from actual wired observations.
 
@@ -69,7 +70,7 @@ live-run rules separately before touching any connected keyboard.
   key-test wrote to an inactive layer and is retired. 10 writes single
   Fn combos in the Windows and Mac maps. fn-test passed live on 2026-12-24.
   Enter and Fn are never remapped. 65 writes only the
-  switch type. switch-set is retired in favor of switch-all.
+  switch type, for all keys in one table and never for a single key.
   0f (live colors) is ignored by the board and is not sent.
   The live alerts (src/live_alert.rs) write 07 twice per alert, only for named apps and
   at least 30 s apart. Do not animate with 07, its wear is unknown.
@@ -80,7 +81,7 @@ live-run rules separately before touching any connected keyboard.
   parked: the board ignored three writes, so do not try other formats without
   asking. 04 switches profiles, and passed profile-test live on 2026-12-24. Slots
   that already hold data are not ours to overwrite without asking the owner.
-- Approved exception, 2026-12-24: rgb-paint may replace the saved color of all
+- Approved exception, 2026-12-24: repainting may replace the saved color of all
   effects, though only the one showing can be backed up. It must ask first.
 
 ## Reports for unsupported boards
@@ -128,7 +129,8 @@ live-run rules separately before touching any connected keyboard.
 - IF68 screen (src/screen.rs): aa e2 (ask) and aa e0 (open) worked live on
   2026-12-24. aa 10, 17 and 11 set its clock, which passed live too. The owner allowed
   replacing its pictures and GIFs without a backup on 2026-12-24, and does not
-  mind wear. aa 12, 1b, 1d, 1e and 1a replace picture 1, which passed live.
+  mind wear. aa 12, 1b, 1d, 1e and 1a replaced picture 1 but damaged others, so 1b, 1d and
+  1e are not sent any more.
   aa 14, 15, 16, 18 and 19 replace the GIFs (src/screen/live.rs), which passed live
   on 2026-12-24, also sending 19 while the GIF plays.
   Send 14 only at address 0, keep each erase under about 5 s, and never send 19
@@ -139,16 +141,14 @@ live-run rules separately before touching any connected keyboard.
 - Semitek GK6X (1ea7:0907, src/semitek.rs), starting with the owner's old GK64. It
   is identified, and semitek-light-test (0b 01, 0b 05, 0c, 17, 1a) lights one key on the
   driver layer, accepted live on 2026-12-25. The live lights keep a
-  theme there with the same writes. semitek-save
+  theme there with the same writes. semitek::saved::save
   (21, 27, 0b 04) replaces the lighting of layer 3 only. semitek-counts reads 04 01.
-  semitek-keys (21, 22, 0b 04) replaces the keys of layer 3 only, and undoes that unless
-  a phrase is typed. semitek-fn (21, 31, 0b 04) does so for its Fn combos, never Fn
-  with Q, W, E or R, which change the layer. semitek-layer FILE (also 25) replaces keys, Fn
-  combos and macros of layer 3 together. Macros play once, and errors never show them.
+  semitek::remap::save (21, 22, 31, 25, 0b 04) replaces keys, Fn combos and macros of layer 3
+  together, and undoes that unless a phrase is typed. Never Fn with Q, W, E or R, which
+  change the layer. Macros play once, and errors never show them.
   The live lights can send the keys of a layer file to the driver layer (16 01, 16 02), RAM only,
   and play macros there (15 02) when 18 01 names one of ours. Other 15 and 18 are ignored.
-  The window does the same through
-  semitek::remap::save and semitek::saved::save. What layer 3 holds is only known from
+  What layer 3 holds is only known from
   the private state file managed by `src/semitek/layer.rs`. It contains macros.
   Never print it.
   Never send 04 02 or 04 04, they clear counters. Key press packets (15, 18) are never

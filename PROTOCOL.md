@@ -5,6 +5,9 @@ The [hardware test record](HANDOFF.md) summarizes results by board. Packet
 descriptions include failed experiments and unsupported operations. They do
 not authorize writes. Follow [the hardware rules](AGENTS.md).
 
+Commands named here that change settings, such as `key-set`, `rgb-set` and `switch-all`,
+were removed from the command line on 2026-12-27. The app sends the same writes.
+
 - [Skyloong GK68 HE](#skyloong-gk68-he) — model 2967, vendor feature reports
 - [Yunzii IF68](#yunzii-if68) — VIA and a separate LCD interface
 - [Semitek GK64](#semitek-gk64) — GK6X driver and saved layers

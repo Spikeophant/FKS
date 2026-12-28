@@ -11,7 +11,7 @@ use std::io::{Error, ErrorKind, Result};
 
 pub type Rgb = [u8; 3];
 pub type Picture = [u8; 384];
-/// The only slot theme-set and theme-restore may write.
+/// The only slot a theme or theme-restore may write.
 pub const SLOT: usize = 4;
 /// Slots 0 through 89 are keys, stored as 15 columns of 6 rows.
 const KEYS: usize = 90;
@@ -232,9 +232,9 @@ mod tests {
         assert_eq!(at(9), "431dff");
         assert_eq!(at(17), "9360ff");
         assert_eq!(at(82), "2bffda");
-        for slot in 0..128 {
+        for (slot, &key) in BASE.iter().enumerate() {
             let lit = at(slot) != "000000";
-            assert_eq!(lit, slot < KEYS && BASE[slot] != 0, "slot {slot}");
+            assert_eq!(lit, slot < KEYS && key != 0, "slot {slot}");
         }
     }
 

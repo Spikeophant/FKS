@@ -327,10 +327,10 @@ fn apply(
         dev.write(&write)?;
         pause(SETTLE);
     }
-    if from.lighting != to.lighting {
-        if let Ok(lighting) = &mut to.lighting {
-            light(dev, board, lighting, exact, pause)?;
-        }
+    if from.lighting != to.lighting
+        && let Ok(lighting) = &mut to.lighting
+    {
+        light(dev, board, lighting, exact, pause)?;
     }
     let got = read(dev, board)?;
     if let Some(what) = differs(&got, &to) {

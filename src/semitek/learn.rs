@@ -113,7 +113,9 @@ mod tests {
                     }
                     let first = usize::from(part) * 14;
                     for (four, count) in page[8..]
-                        .chunks_exact_mut(4)
+                        .as_chunks_mut::<4>()
+                        .0
+                        .iter_mut()
                         .zip(self.counts.iter().skip(first))
                     {
                         four.copy_from_slice(&count.to_le_bytes());

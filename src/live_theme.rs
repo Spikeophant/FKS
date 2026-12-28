@@ -135,7 +135,7 @@ pub fn shows_slot(v: &[u8]) -> bool {
 pub(crate) fn saved_theme(file: &Value, id: &Value) -> Result<(Page, Frame, Picture)> {
     let bad = |why: &str| Error::other(format!("Not a usable theme backup: {why}"));
     if file["kind"] != "theme_original" {
-        return Err(bad("not saved by theme-set"));
+        return Err(bad("not saved before a theme"));
     }
     if file["identity"] != *id {
         return Err(bad("saved from a different model or firmware"));

@@ -30,12 +30,6 @@ impl DebounceFrame {
     }
 }
 
-pub fn parse_value(text: &str) -> Result<u8> {
-    let digits = !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit());
-    let value = text.parse().ok().filter(|&n| digits && n <= MAX);
-    value.ok_or_else(|| Error::other(format!("Debounce takes 0 to {MAX}")))
-}
-
 /// The reply for a value: the request with byte 1 filled in, as observed for 89.
 fn reply(value: u8) -> Result<Page> {
     let mut page: Page = packet(READ)?[1..].try_into().unwrap();
@@ -152,7 +146,7 @@ pub fn debounce_set_from(
 pub(crate) fn saved_debounce(file: &Value, id: &Value) -> Result<u8> {
     let bad = |why: &str| Error::other(format!("Not a usable debounce backup: {why}"));
     if file["kind"] != "debounce_original" {
-        return Err(bad("not saved by debounce-set"));
+        return Err(bad("not saved before a debounce change"));
     }
     if file["identity"] != *id {
         return Err(bad("saved from a different model or firmware"));
@@ -243,10 +237,7 @@ mod tests {
         assert_eq!(f.bytes()[..8], [6, 5, 0, 0, 0, 0, 0, 0xf4]);
         assert!(DebounceFrame::new(11).is_err());
         assert!(packet([6, 5, 0, 0, 0]).is_err());
-        assert_eq!(parse_value("10").unwrap(), 10);
-        for bad in ["11", "-1", "+5", "", "5ms", "256"] {
-            assert!(parse_value(bad).is_err(), "{bad}");
-        }
+        assert!(DebounceFrame::new(10).is_ok());
     }
 
     #[test]

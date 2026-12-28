@@ -34,8 +34,8 @@ pub fn read(dev: &mut impl Link) -> Result<[u32; KEYS]> {
         bytes.extend_from_slice(answer(part, &dev.read(Read::Counts { part })?)?);
     }
     let mut out = [0; KEYS];
-    for (count, four) in out.iter_mut().zip(bytes.chunks_exact(4)) {
-        *count = u32::from_le_bytes(four.try_into().unwrap());
+    for (count, four) in out.iter_mut().zip(bytes.as_chunks::<4>().0) {
+        *count = u32::from_le_bytes(*four);
     }
     Ok(out)
 }

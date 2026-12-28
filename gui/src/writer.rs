@@ -84,7 +84,7 @@ pub enum Order {
     Keys(u8, Vec<(usize, u32)>),
     /// Which Fn map, and its changes.
     Fn(u8, Vec<(usize, u32)>),
-    /// The same flags as rgb-set.
+    /// Flags for `rgb::parse`.
     Lights(Vec<String>),
     Paint(Paint),
     /// A theme for slot 4 and the brightness to show it at.

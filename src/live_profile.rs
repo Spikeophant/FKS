@@ -132,7 +132,10 @@ pub fn profile_set(
     let back = insist(dev, old, &pause).and_then(|()| same_maps(dev, &maps));
     Err(Error::other(match back {
         Ok(()) => format!("{e}. Profile {} is back and verified", old + 1),
-        Err(undo) => format!("{e}. {STUCK}: {undo}. Run gk68 profile-set {}", old + 1),
+        Err(undo) => format!(
+            "{e}. {STUCK}: {undo}. Switch to profile {} in the app",
+            old + 1
+        ),
     }))
 }
 

@@ -631,7 +631,7 @@ fn wear<'a>(state: &State, room: Size) -> Element<'a, Message> {
         .flatten()
         .map(|key| (state.counts[key.number], position(key.slot)))
         .collect();
-    all.sort_by(|a, b| b.0.cmp(&a.0));
+    all.sort_by_key(|key| std::cmp::Reverse(key.0));
     let most = all[0].0.max(1);
     let keyboard = keys_with(room, |key| {
         let count = state.counts[key.number];

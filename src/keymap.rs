@@ -124,18 +124,6 @@ pub fn parse_changes(args: &[String]) -> Result<Vec<(usize, u32)>> {
     parse_with(args, |_, name| action(name))
 }
 
-/// The same for an Fn map. A key also takes the name of its own factory combo.
-pub fn parse_fn_changes(os: u8, args: &[String]) -> Result<Vec<(usize, u32)>> {
-    let factory = factory_fn(os)?;
-    parse_with(args, |i, name| {
-        let wanted = normal(name);
-        fn_actions()
-            .chain([factory[i]])
-            .find(|&v| normal(&binding(v)) == wanted)
-            .ok_or_else(|| Error::other(format!("No Fn action called {name}")))
-    })
-}
-
 fn parse_with(
     args: &[String],
     action: impl Fn(usize, &str) -> Result<u32>,
@@ -152,38 +140,6 @@ fn parse_with(
         return Err(Error::other("Expected at least one KEY=ACTION"));
     }
     Ok(changes)
-}
-
-/// The key-set command for these changes, quoted for fish and bash.
-pub fn command(changes: &[(usize, u32)]) -> String {
-    command_line("key-set", changes)
-}
-
-pub fn fn_command(os: u8, changes: &[(usize, u32)]) -> String {
-    command_line(
-        if os == FN_MAC {
-            "fn-set --mac"
-        } else {
-            "fn-set"
-        },
-        changes,
-    )
-}
-
-fn command_line(name: &str, changes: &[(usize, u32)]) -> String {
-    let mut out = format!("target/debug/gk68 {name}");
-    for &(i, value) in changes {
-        // The = key needs its name, because = separates key and action.
-        let key = position(i);
-        let key = if key == "=" { "equal" } else { &key };
-        let value = if value == 0 {
-            "none".into()
-        } else {
-            binding(value)
-        };
-        write!(out, " \"{key}={value}\"").unwrap();
-    }
-    out
 }
 
 /// Something to type that uses none of the changed keys.
@@ -454,50 +410,43 @@ mod tests {
     }
 
     #[test]
-    fn command_reads_back_as_the_same_changes() {
+    fn every_change_can_be_typed() {
         for i in (0..128).filter(|&i| is_target(i)) {
+            // The = key needs its name, because = separates key and action.
+            let key = position(i);
+            let key = if key == "=" { "equal" } else { &key };
             for value in actions() {
-                let text = command(&[(i, value)]);
-                let arg = text.strip_prefix("target/debug/gk68 key-set \"").unwrap();
-                let arg = arg.strip_suffix('"').unwrap();
-                assert!(!arg.contains(['"', '$', '\\', '`', '!']), "{arg}");
-                assert_eq!(parse_changes(&[arg.into()]).unwrap(), [(i, value)], "{arg}");
+                let name = if value == 0 {
+                    "none".into()
+                } else {
+                    binding(value)
+                };
+                let arg = format!("{key}={name}");
+                assert_eq!(
+                    parse_changes(std::slice::from_ref(&arg)).unwrap(),
+                    [(i, value)],
+                    "{arg}"
+                );
             }
-        }
-    }
-
-    #[test]
-    fn fn_commands_read_back_too() {
-        let mut names = std::collections::HashSet::new();
-        assert!(fn_actions().all(|v| names.insert(normal(&binding(v)))));
-        for (os, factory) in [(FN_WIN, &WIN), (FN_MAC, &MAC)] {
-            for i in (0..128).filter(|&i| is_target(i)) {
-                for value in fn_actions().chain([factory[i]]) {
-                    let text = fn_command(os, &[(i, value)]);
-                    let start = if os == FN_MAC {
-                        "fn-set --mac"
-                    } else {
-                        "fn-set"
-                    };
-                    let arg = text
-                        .strip_prefix(&format!("target/debug/gk68 {start} \""))
-                        .unwrap();
-                    let arg = arg.strip_suffix('"').unwrap();
-                    assert!(!arg.contains(['"', '$', '\\', '`', '!']), "{arg}");
-                    assert_eq!(
-                        parse_fn_changes(os, &[arg.into()]).unwrap(),
-                        [(i, value)],
-                        "{arg}"
-                    );
-                    assert!(FnFrame::new(os, i, value).is_ok());
-                }
-            }
-        }
-        for bad in ["a=bluetooth1", "a=macmode", "enter=a", "fn=a", "a=reset"] {
-            assert!(parse_fn_changes(FN_WIN, &[bad.into()]).is_err(), "{bad}");
         }
         // Lighting keys belong on Fn combos only.
         assert!(parse_changes(&["a=brightness+".into()]).is_err());
+    }
+
+    #[test]
+    fn fn_actions_have_their_own_names_and_can_be_sent() {
+        let mut names = std::collections::HashSet::new();
+        assert!(fn_actions().all(|v| names.insert(normal(&binding(v)))));
+        for bad in ["bluetooth1", "macmode", "reset"] {
+            assert!(!names.contains(&normal(bad)), "{bad}");
+        }
+        for (os, factory) in [(FN_WIN, &WIN), (FN_MAC, &MAC)] {
+            for i in (0..128).filter(|&i| is_target(i)) {
+                for value in fn_actions().chain([factory[i]]) {
+                    assert!(FnFrame::new(os, i, value).is_ok(), "{os} {i} {value:x}");
+                }
+            }
+        }
     }
 
     #[test]

@@ -14,3 +14,6 @@ zbus = { version = "6", default-features = false, features = ["tokio", "proxy"] 
 futures-util = { version = "0.3", default-features = false }
 futures-channel = "0.3"
 serde_json = "1"
+
+[lints]
+workspace = true

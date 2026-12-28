@@ -1,5 +1,5 @@
-//! Opens the USB connection of the IF68's screen, sets its clock and replaces
-//! its first picture.
+//! Opens the USB connection of the IF68's screen and sets its clock. The GIFs are in
+//! live.rs. Pictures are not replaced any more, that damaged others, see PROTOCOL.md.
 //! Source: getScreenMode, openScreenMode and syncTime in Yunzii's web tool,
 //! 2026-12-24. The tool has no request to close the screen again.
 use crate::if68::IF68;
@@ -8,11 +8,8 @@ use crate::theme::Rgb;
 use crate::via::{self, Board, Report, State};
 use crate::{Page, Result, Usb, hex};
 use serde_json::Value;
-use std::collections::BTreeSet;
 use std::ffi::{c_char, c_int, c_long};
-use std::fs;
 use std::io::{Error, Write as Out};
-use std::path::Path;
 use std::time::Duration;
 
 mod live;
@@ -22,7 +19,6 @@ pub use live::{Ended, Next, erase_test, live_test, stream, switch_test};
 /// The web tool repeats the request at this pace until the screen is there.
 const PACE: Duration = Duration::from_millis(400);
 const TRIES: usize = 25;
-const SETTLE: Duration = Duration::from_secs(2);
 
 /// Its other interface is a mouse.
 pub(crate) const LCD: Usb = Usb {
@@ -162,25 +158,6 @@ impl Frame {
         out
     }
 
-    /// Begins with the pictures. GIFs have their own, which is not here.
-    fn pictures() -> Self {
-        Self::with_length(0x1b, 56)
-    }
-
-    /// Erases pictures from the first one on.
-    fn erase(blocks: u8) -> Self {
-        let mut out = Self::with_length(0x1d, 1);
-        out.0[8] = blocks;
-        out
-    }
-
-    fn data(at: usize, chunk: &[u8]) -> Self {
-        let mut out = Self::with_length(0x1e, chunk.len() as u8);
-        out.0[2..5].copy_from_slice(&(at as u32).to_le_bytes()[..3]);
-        out.0[8..8 + chunk.len()].copy_from_slice(chunk);
-        out
-    }
-
     fn leave() -> Self {
         Self::new(0x1a)
     }
@@ -246,64 +223,6 @@ pub trait Port: via::Link {
     fn ask(&mut self, what: Ask) -> Result<Report>;
 }
 
-/// Every USB interface, one line each. Only looks at /sys, sends nothing.
-pub fn interfaces(root: &Path) -> Result<BTreeSet<String>> {
-    let mut out = BTreeSet::new();
-    for entry in fs::read_dir(root)? {
-        let path = entry?.path();
-        let name = path
-            .file_name()
-            .unwrap_or_default()
-            .to_string_lossy()
-            .into_owned();
-        // Interfaces are named after their device, such as 3-6.3:1.0.
-        let Some((device, _)) = name.split_once(':') else {
-            continue;
-        };
-        let get = |path: &Path| {
-            fs::read_to_string(path)
-                .unwrap_or_default()
-                .trim()
-                .to_string()
-        };
-        let usb = |key: &str| get(&root.join(device).join(key));
-        let mut line = format!(
-            "{}:{} \"{}\" interface {} class {}",
-            usb("idVendor"),
-            usb("idProduct"),
-            usb("product"),
-            get(&path.join("bInterfaceNumber")),
-            get(&path.join("bInterfaceClass")),
-        );
-        // A device can go away while this looks at it.
-        for child in fs::read_dir(&path).into_iter().flatten().flatten() {
-            if let Ok(descriptor) = fs::read(child.path().join("report_descriptor")) {
-                line += &format!(" descriptor {}", hex(&descriptor));
-            }
-        }
-        out.insert(line);
-    }
-    Ok(out)
-}
-
-/// Usage page 00ff and usage 1, which the web tool looks for.
-fn like_screen(line: &str) -> bool {
-    ["descriptor 06ff000901", "descriptor 05ff0901"]
-        .iter()
-        .any(|start| line.contains(start))
-}
-
-fn show(out: &mut impl Out, title: &str, lines: &BTreeSet<String>) {
-    for line in lines {
-        let mark = if like_screen(line) {
-            "  <- looks like the screen"
-        } else {
-            ""
-        };
-        let _ = writeln!(out, "{title:<10} {line}{mark}");
-    }
-}
-
 fn is_open<P: Port>(dev: &mut P, out: &mut impl Out) -> Result<bool> {
     let reply = dev.ask(Ask::MODE)?;
     let open = reply[8] == 1;
@@ -329,78 +248,6 @@ fn read_again<P: Port>(
         }
         pause(PACE);
     }
-}
-
-pub fn open<P: Port>(
-    mut connect: impl FnMut() -> Result<P>,
-    board: &Board,
-    mut usb: impl FnMut() -> Result<BTreeSet<String>>,
-    save: impl FnOnce(&Value) -> Result<()>,
-    pause: impl Fn(Duration),
-    out: &mut impl Out,
-) -> Result<()> {
-    let before = usb()?;
-    let mut dev = connect()?;
-    let old = via::read(&mut dev, board)?;
-    if is_open(&mut dev, out)? {
-        let _ = writeln!(out, "It is open already. Nothing was sent to open it.");
-        show(
-            out,
-            "Found",
-            &before
-                .into_iter()
-                .filter(|line| like_screen(line))
-                .collect(),
-        );
-        return Ok(());
-    }
-    save(&record(board, &old))?;
-    let _ = writeln!(
-        out,
-        "Opening the screen. The keyboard may drop out for a moment."
-    );
-    let mut now = before.clone();
-    let mut sending = true;
-    for _ in 0..TRIES {
-        if sending && let Err(e) = dev.ask(Ask::OPEN) {
-            let _ = writeln!(out, "Stopped sending: {e}");
-            sending = false;
-        }
-        pause(PACE);
-        now = usb()?;
-        if now != before {
-            // Give the rest of it time to appear.
-            pause(SETTLE);
-            now = usb()?;
-            if now.difference(&before).next().is_some() {
-                break;
-            }
-            // The keyboard went away and came back, or is still away.
-            sending = false;
-        }
-    }
-    drop(dev);
-    let new: BTreeSet<_> = now.difference(&before).cloned().collect();
-    show(out, "New", &new);
-    show(out, "Gone", &before.difference(&now).cloned().collect());
-    let (mut dev, state) = read_again(&mut connect, board, &pause).map_err(|e| {
-        Error::other(format!(
-            "The keyboard cannot be read any more: {e}. Plug it in again"
-        ))
-    })?;
-    if let Some(what) = differs(&state, &old) {
-        return Err(Error::other(format!(
-            "Opening the screen changed {what}. Restore the saved settings"
-        )));
-    }
-    let _ = writeln!(out, "Verified   keys, knob and lighting are as before");
-    if let Err(e) = is_open(&mut dev, out) {
-        let _ = writeln!(out, "Screen     no answer about it: {e}");
-    }
-    if new.is_empty() {
-        return Err(Error::other("No new USB device appeared"));
-    }
-    Ok(())
 }
 
 /// Opens the screen if needed. It goes away by itself, so use it at once.
@@ -532,18 +379,6 @@ impl Size {
     }
 }
 
-/// Four zero bytes, then RGB565 with the high byte first, row by row.
-fn encode(size: Size, color: impl Fn(u16, u16) -> Rgb) -> Vec<u8> {
-    let mut out = vec![0; 4];
-    for y in 0..size.height {
-        for x in 0..size.width {
-            let [r, g, b] = color(x, y).map(u16::from);
-            out.extend((r >> 3 << 11 | g >> 2 << 5 | b >> 3).to_be_bytes());
-        }
-    }
-    out
-}
-
 /// A different color in each corner, so a turned or mirrored picture shows.
 pub fn corners(size: Size) -> Vec<Rgb> {
     let Size { width, height } = size;
@@ -569,105 +404,6 @@ fn read_size(panel: &mut impl Panel) -> Result<Size> {
     end.and(size)
 }
 
-/// Replaces the first picture. What was there is gone.
-fn upload(
-    panel: &mut impl Panel,
-    size: Size,
-    data: &[u8],
-    now: &impl Fn() -> Result<Moment>,
-    pause: &impl Fn(Duration),
-    out: &mut impl Out,
-) -> Result<()> {
-    if data.len() != 4 + size.pixels() * 2 {
-        return Err(Error::other("The picture does not fit the screen"));
-    }
-    let mut fill = || {
-        let blocks = size.blocks() as u8;
-        send(panel, "Begin", &Frame::pictures())?;
-        send(panel, "Erase", &Frame::erase(blocks))?;
-        pause(Duration::from_millis(500) * blocks.into());
-        // Erased flash is all ones, which is white, so white need not be sent.
-        let inked = data
-            .chunks(CHUNK)
-            .enumerate()
-            .filter(|(_, chunk)| chunk.iter().any(|&b| b != 0xff));
-        let mut sent = 0;
-        for (n, chunk) in inked {
-            let frame = Frame::data(n * CHUNK, chunk);
-            if send(panel, "Picture", &frame)? != *frame.bytes() {
-                return Err(Error::other(
-                    "The screen repeated a part of the picture wrongly",
-                ));
-            }
-            sent += 1;
-        }
-        let _ = writeln!(
-            out,
-            "Picture    {sent} of {} parts sent, the rest is white",
-            data.len().div_ceil(CHUNK)
-        );
-        Ok(())
-    };
-    let filled = fill();
-    // The web tool leaves this way too, also when it only wants to get out.
-    let left = send(panel, "Leave", &Frame::leave()).and_then(|_| set_clock(panel, now));
-    let end = send(panel, "End", &Frame::end());
-    filled.and(left).and(end).map(|_| ())
-}
-
-/// Replaces the first picture, and says how long it took. `paint` gives one
-/// color per pixel, row by row. White is quick, everything else is slow.
-pub fn picture<P: Port, L: Panel>(
-    connect: impl FnMut() -> Result<P>,
-    panel: impl FnMut() -> Result<Option<L>>,
-    board: &Board,
-    paint: impl FnOnce(Size) -> Vec<Rgb>,
-    now: impl Fn() -> Result<Moment>,
-    save: impl FnOnce(&Value) -> Result<()>,
-    pause: impl Fn(Duration),
-    out: &mut impl Out,
-) -> Result<()> {
-    Frame::clock(now()?)?;
-    visit(connect, panel, board, save, &pause, out, |panel, out| {
-        let size = read_size(panel)?;
-        let _ = writeln!(out, "Size       {} by {}", size.width, size.height);
-        let start = std::time::Instant::now();
-        let pixels = paint(size);
-        if pixels.len() != size.pixels() {
-            return Err(Error::other("The picture does not fit the screen"));
-        }
-        let color = |x, y| pixels[usize::from(y) * usize::from(size.width) + usize::from(x)];
-        upload(panel, size, &encode(size, color), &now, &pause, out)?;
-        let _ = writeln!(
-            out,
-            "Uploaded   in {:.1} seconds",
-            start.elapsed().as_secs_f32()
-        );
-        Ok(())
-    })
-}
-
-/// `picture` on the real keyboard.
-pub fn show_picture(paint: impl FnOnce(Size) -> Vec<Rgb>, out: &mut impl Out) -> Result<()> {
-    let keep = |v: &Value| {
-        let path = crate::backup_path("if68")?;
-        crate::save(&path, v)?;
-        eprintln!("Restore with  gk68 if68-restore {path}");
-        Ok(())
-    };
-    let connect = || via::Device::open(&IF68);
-    picture(
-        connect,
-        via::Lcd::open,
-        &IF68,
-        paint,
-        Moment::now,
-        keep,
-        std::thread::sleep,
-        out,
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -681,8 +417,6 @@ mod tests {
         opens_after: Option<usize>,
         open: Cell<bool>,
         refuses: bool,
-        /// The keyboard leaves USB when it opens, for this many connects.
-        away: Cell<usize>,
         /// Opening also changes a key.
         spill: bool,
         effect: Cell<u8>,
@@ -727,100 +461,6 @@ mod tests {
         }
     }
 
-    const SCREEN: &str = "1234:062e \"Screen\" interface 00 class 03 descriptor 06ff000901a1";
-
-    fn run(board: &Board1) -> (std::result::Result<(), String>, String, bool) {
-        let (mut out, mut saved) = (vec![], false);
-        let connect = || {
-            if board.open.get() && board.away.get() > 0 {
-                board.away.set(board.away.get() - 1);
-                return Err(Error::other("not found"));
-            }
-            Ok(Handle(board))
-        };
-        let usb = || {
-            let mut lines = BTreeSet::from(["36b0:30ee keyboard".to_string()]);
-            if board.open.get() {
-                lines.insert(SCREEN.into());
-            }
-            Ok(lines)
-        };
-        let keep = |_: &Value| {
-            saved = true;
-            Ok(())
-        };
-        let result = open(connect, &IF68, usb, keep, |_| (), &mut out).map_err(|e| e.to_string());
-        (result, String::from_utf8(out).unwrap(), saved)
-    }
-
-    #[test]
-    fn stops_asking_once_the_screen_is_there() {
-        let board = Board1 {
-            opens_after: Some(3),
-            away: Cell::new(4),
-            ..Board1::default()
-        };
-        let (result, out, saved) = run(&board);
-        result.unwrap();
-        assert!(
-            saved && out.contains(&format!("New        {SCREEN}  <- looks like the screen")),
-            "{out}"
-        );
-        assert_eq!(*board.sent.borrow(), [0xe2, 0xe0, 0xe0, 0xe0, 0xe2]);
-        // A second run only asks.
-        let (result, out, saved) = run(&board);
-        result.unwrap();
-        assert!(
-            !saved && out.contains("open already") && out.contains("Found"),
-            "{out}"
-        );
-        assert_eq!(board.sent.borrow().len(), 6);
-    }
-
-    #[test]
-    fn gives_up_and_says_so() {
-        let board = Board1::default();
-        assert_eq!(run(&board).0.unwrap_err(), "No new USB device appeared");
-        assert_eq!(
-            board.sent.borrow().iter().filter(|&&b| b == 0xe0).count(),
-            TRIES
-        );
-        // A refusal is not repeated.
-        let board = Board1 {
-            refuses: true,
-            ..Board1::default()
-        };
-        let (result, out, _) = run(&board);
-        assert!(result.is_err() && out.contains("does not know"), "{out}");
-        assert_eq!(*board.sent.borrow(), [0xe2, 0xe0, 0xe2]);
-        // Never comes back.
-        let board = Board1 {
-            opens_after: Some(1),
-            away: Cell::new(99),
-            ..Board1::default()
-        };
-        assert!(run(&board).0.unwrap_err().contains("Plug it in again"));
-    }
-
-    #[test]
-    fn a_changed_setting_is_reported() {
-        let board = Board1 {
-            opens_after: Some(1),
-            spill: true,
-            ..Board1::default()
-        };
-        assert!(run(&board).0.unwrap_err().contains("changed the lighting"));
-    }
-
-    #[test]
-    fn nothing_is_sent_without_a_backup() {
-        let board = Board1::default();
-        let full = |_: &Value| Err(Error::other("disk full"));
-        let usb = || Ok(BTreeSet::new());
-        assert!(open(|| Ok(Handle(&board)), &IF68, usb, full, |_| (), &mut vec![]).is_err());
-        assert_eq!(*board.sent.borrow(), [0xe2]);
-    }
-
     const TIME: Moment = Moment {
         year: 2026,
         month: 12,
@@ -847,117 +487,6 @@ mod tests {
             }
             frame.answer(&reply).unwrap()
         }
-    }
-
-    const SIZE: Size = Size {
-        width: 200,
-        height: 480,
-    };
-
-    fn try_picture(fails: Option<u8>) -> (std::result::Result<(), String>, Vec<Page>, String) {
-        try_paint(corners, fails)
-    }
-
-    fn try_paint(
-        paint: fn(Size) -> Vec<Rgb>,
-        fails: Option<u8>,
-    ) -> (std::result::Result<(), String>, Vec<Page>, String) {
-        let board = Board1 {
-            open: Cell::new(true),
-            ..Board1::default()
-        };
-        let (got, mut out) = (RefCell::new(vec![]), vec![]);
-        let panel = || Ok(Some(FakePanel(&got, fails)));
-        let keep = |_: &Value| panic!("nothing to save");
-        let result = picture(
-            || Ok(Handle(&board)),
-            panel,
-            &IF68,
-            paint,
-            || Ok(TIME),
-            keep,
-            |_| (),
-            &mut out,
-        );
-        (
-            result.map_err(|e| e.to_string()),
-            got.into_inner(),
-            String::from_utf8(out).unwrap(),
-        )
-    }
-
-    #[test]
-    fn a_picture_arrives_whole_and_in_the_order_of_the_web_tool() {
-        let (result, sent, out) = try_picture(None);
-        result.unwrap();
-        assert!(
-            out.contains("200 by 480") && out.contains("of 3429 parts"),
-            "{out}"
-        );
-        let mut commands: Vec<u8> = sent.iter().map(|page| page[1]).collect();
-        commands.dedup();
-        assert_eq!(
-            commands,
-            [0x10, 0x12, 0x11, 0x1b, 0x1d, 0x1e, 0x1a, 0x10, 0x17, 0x11]
-        );
-        let erase = sent.iter().find(|page| page[1] == 0x1d).unwrap();
-        assert_eq!(erase[..10], [0xaa, 0x1d, 0, 0, 0, 1, 0, 0, 3, 0]);
-        let mut flash = vec![0xff; 3 * BLOCK];
-        for page in sent.iter().filter(|page| page[1] == 0x1e) {
-            let at = usize::from(page[2]) | usize::from(page[3]) << 8 | usize::from(page[4]) << 16;
-            let len = usize::from(page[5]);
-            assert!(len <= 56 && page[6..8] == [0, 0]);
-            assert!(
-                flash[at..at + len].iter().all(|&b| b == 0xff),
-                "written twice"
-            );
-            flash[at..at + len].copy_from_slice(&page[8..8 + len]);
-        }
-        let end = 4 + 200 * 480 * 2;
-        assert!(flash[end..].iter().all(|&b| b == 0xff));
-        let pixel = |x: usize, y: usize| &flash[4 + (y * 200 + x) * 2..][..2];
-        assert_eq!([pixel(0, 0), pixel(199, 0)], [[0xf8, 0], [0x07, 0xe0]]);
-        assert_eq!([pixel(0, 479), pixel(199, 479)], [[0, 0x1f], [0xff, 0xff]]);
-        assert_eq!(
-            (flash[..4].to_vec(), pixel(100, 240)),
-            (vec![0; 4], &[0x7a, 0x9b][..])
-        );
-        // Every pixel, also those that were left out because they are white.
-        let colors = corners(SIZE);
-        let expected = encode(SIZE, |x, y| colors[usize::from(y) * 200 + usize::from(x)]);
-        assert_eq!(flash[..end], expected);
-    }
-
-    #[test]
-    fn white_is_left_out() {
-        let (result, sent, out) = try_paint(|size| vec![[255; 3]; size.pixels()], None);
-        result.unwrap();
-        // The first part has the four zero bytes in front.
-        assert!(out.contains("1 of 3429 parts"), "{out}");
-        assert_eq!(sent.iter().filter(|page| page[1] == 0x1e).count(), 1);
-        let (result, sent, _) = try_paint(|_| vec![[0; 3]; 7], None);
-        assert!(result.unwrap_err().contains("does not fit"));
-        assert!(
-            sent.iter().all(|page| page[1] != 0x1d),
-            "nothing was erased"
-        );
-    }
-
-    #[test]
-    fn a_failed_picture_stops_and_leaves() {
-        let commands = |sent: &[Page]| sent.iter().map(|page| page[1]).collect::<Vec<_>>();
-        let (result, sent, _) = try_picture(Some(0x1d));
-        assert!(result.unwrap_err().contains("Erase"));
-        assert_eq!(
-            commands(&sent),
-            [0x10, 0x12, 0x11, 0x1b, 0x1d, 0x1a, 0x10, 0x17, 0x11, 0x11]
-        );
-        let (result, sent, _) = try_picture(Some(0x1e));
-        assert!(result.unwrap_err().contains("Picture"));
-        assert_eq!(sent.iter().filter(|page| page[1] == 0x1e).count(), 1);
-        // Without a size, nothing is erased.
-        let (result, sent, _) = try_picture(Some(0x12));
-        assert!(result.unwrap_err().contains("Size") && commands(&sent) == [0x10, 0x12, 0x11]);
     }
 
     #[test]
@@ -1076,6 +605,14 @@ mod tests {
                 .unwrap_err()
                 .contains("End")
         );
+        // A refusal is not repeated.
+        let board = Board1 {
+            refuses: true,
+            ..Board1::default()
+        };
+        let (result, commands, _) = try_clock(&board, None, 0);
+        assert!(result.unwrap_err().contains("does not know") && commands.is_empty());
+        assert_eq!(*board.sent.borrow(), [0xe2, 0xe0]);
         assert_eq!(
             try_clock(&open(), None, 99),
             (Err("Cannot open".into()), vec![], false)
@@ -1109,26 +646,5 @@ mod tests {
         );
         reply[0] = 0xd1;
         assert!(Ask::MODE.answer(&reply).is_none());
-    }
-
-    #[test]
-    fn interfaces_are_listed_from_sys() {
-        let root = std::env::temp_dir().join(format!("gk68-usb-{}", std::process::id()));
-        let hid = root.join("3-1:1.0/0003:1234:062E.0001");
-        fs::create_dir_all(&hid).unwrap();
-        fs::create_dir_all(root.join("3-1")).unwrap();
-        for (file, text) in [
-            ("idVendor", "1234\n"),
-            ("idProduct", "062e\n"),
-            ("product", "Screen\n"),
-        ] {
-            fs::write(root.join("3-1").join(file), text).unwrap();
-        }
-        fs::write(root.join("3-1:1.0/bInterfaceNumber"), "00\n").unwrap();
-        fs::write(root.join("3-1:1.0/bInterfaceClass"), "03\n").unwrap();
-        fs::write(hid.join("report_descriptor"), [6, 0xff, 0, 9, 1, 0xa1]).unwrap();
-        let lines = interfaces(&root);
-        fs::remove_dir_all(&root).unwrap();
-        assert_eq!(lines.unwrap(), BTreeSet::from([SCREEN.to_string()]));
     }
 }

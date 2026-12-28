@@ -173,12 +173,12 @@ pub fn paint_effects(
     Ok(())
 }
 
-/// Accepts only an intact file from rgb-set or rgb-test for this keyboard.
+/// Accepts only an intact file saved before a lighting change or by rgb-test for this keyboard.
 pub(crate) fn saved_setting(file: &Value, id: &Value) -> Result<(Page, Frame)> {
     let bad = |why: &str| Error::other(format!("Not a usable RGB backup: {why}"));
     let kind = file["kind"].as_str().unwrap_or_default();
     if !["rgb_original", "rgb_test_original"].contains(&kind) {
-        return Err(bad("not saved by rgb-set or rgb-test"));
+        return Err(bad("not saved before a lighting change or by rgb-test"));
     }
     if file["identity"] != *id {
         return Err(bad("saved from a different model or firmware"));

@@ -12,12 +12,37 @@ use serde_json::Value;
 use std::ffi::c_int;
 use std::fs;
 use std::io::{self, IsTerminal, Write};
+use std::process::ExitCode;
 use std::time::Duration;
 
 unsafe extern "C" {
     fn tcflush(fd: c_int, queue: c_int) -> c_int;
     fn signal(number: c_int, handler: usize) -> usize;
 }
+
+const USAGE: &str = "\
+Usage: gk68 COMMAND. To change settings, use the app, gk68-gui.
+
+Look, changes nothing:
+  scan | identity | dynamic-light | chatter [SECONDS] | snapshot NEW_FILE
+  if68-read | ut472-read | semitek-identity | semitek-counts
+
+Files, needs no keyboard:
+  decode FILE [--all] | diff OLD NEW | rgb FILE [CHANGES] | theme FILE [--slot 0-4]
+  keymap FILE [--layer 0-3] KEY=ACTION...
+
+Go back to a backup:
+  key-restore FILE | fn-restore FILE | rgb-restore FILE | theme-restore FILE
+  switch-restore FILE | debounce-restore FILE | option-restore FILE | profile-home
+  if68-restore FILE | ut472-restore FILE
+
+Test on the keyboard, these write to it:
+  fn-test --write | option-test --write | profile-test --write | macro-test --write
+  rgb-test NEW_FILE --write | if68-test --write | ut472-test --write
+  if68-live-test --write | if68-switch-test --write | if68-erase-test --write
+  semitek-light-test --write | semitek-map --write | semitek-learn --write
+
+Add --untested to a test or restore command for a version of a keyboard that nobody tested yet";
 
 /// Asks for typed text. False on anything else, or when time runs out.
 fn confirm_typed(text: &str, seconds: u64, check: impl Fn(&str) -> bool) -> Result<bool> {
@@ -46,7 +71,17 @@ fn ignore_signals() {
     }
 }
 
-fn main() -> Result<()> {
+fn main() -> ExitCode {
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("{e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run() -> Result<()> {
     let mut args: Vec<_> = std::env::args().skip(1).collect();
     if args.iter().any(|arg| arg == "--untested") {
         args.retain(|arg| arg != "--untested");
@@ -60,6 +95,7 @@ fn main() -> Result<()> {
     }
 
     match args.as_slice() {
+        [cmd] if ["help", "--help", "-h"].contains(&cmd.as_str()) => println!("{USAGE}"),
         [cmd] if cmd == "scan" => {
             let (node, _) = discover()?;
             println!("GK68 interface {} {node}", gk68::GK68.interface);
@@ -74,45 +110,6 @@ fn main() -> Result<()> {
             };
             live_via::test(&mut dev, &IF68, keep, std::thread::sleep, &mut io::stdout())?;
             println!("IF68 write test passed. Everything is as it was.");
-        }
-        [cmd, flag] if cmd == "if68-screen-open" && flag == "--write" => {
-            let path = backup_path("if68")?;
-            let keep = |v: &Value| {
-                save(&path, v)?;
-                println!("Saved keys, knob and lighting in {path}");
-                Ok(())
-            };
-            let usb = || screen::interfaces("/sys/bus/usb/devices".as_ref());
-            let connect = || via::Device::open(&IF68);
-            screen::open(
-                connect,
-                &IF68,
-                usb,
-                keep,
-                std::thread::sleep,
-                &mut io::stdout(),
-            )?;
-        }
-        [cmd, flag] if cmd == "if68-clock" && flag == "--write" => {
-            let keep = |v: &Value| {
-                let path = backup_path("if68")?;
-                save(&path, v)?;
-                println!("Restore with  gk68 if68-restore {path}");
-                Ok(())
-            };
-            screen::clock(
-                || via::Device::open(&IF68),
-                via::Lcd::open,
-                &IF68,
-                screen::Moment::now,
-                keep,
-                std::thread::sleep,
-                &mut io::stdout(),
-            )?;
-        }
-        [cmd, flag] if cmd == "if68-picture-test" && flag == "--write" => {
-            screen::show_picture(screen::corners, &mut io::stdout())?;
-            println!("Press Fn+O to see it. Which color is in which corner?");
         }
         [cmd, flag] if cmd == "if68-live-test" && flag == "--write" => {
             println!("Press Fn+P now and watch. This replaces all GIFs on the screen.");
@@ -196,42 +193,6 @@ fn main() -> Result<()> {
                 println!("Key {number}, {}, has none", decode::binding(key));
             }
         }
-        [cmd, path, flag] if cmd == "semitek-save" && flag == "--write" => {
-            let theme = theme::Theme::parse(&serde_json::from_slice(&fs::read(path)?)?)?;
-            let mut dev = semitek::Device::open()?;
-            ignore_signals();
-            let picture = semitek::keys::themed(&theme);
-            semitek::saved::save(&mut dev, &picture, std::thread::sleep, &mut io::stdout())?;
-        }
-        [cmd, rest @ .., flag]
-            if ["semitek-keys", "semitek-fn", "semitek-layer"].contains(&cmd.as_str())
-                && flag == "--write" =>
-        {
-            use semitek::remap::Change;
-            let change = match (cmd.as_str(), rest) {
-                ("semitek-layer", [path]) => {
-                    Change::layer(&serde_json::from_slice(&fs::read(path)?)?)?
-                }
-                ("semitek-layer", _) => {
-                    return Err(io::Error::other("Usage: gk68 semitek-layer FILE --write"));
-                }
-                _ => Change::keys(cmd == "semitek-fn", rest)?,
-            };
-            let mut dev = semitek::Device::open()?;
-            ignore_signals();
-            let confirm = |phrase: &str| {
-                confirm_typed(phrase, 60, |line| live_switch::same_typed(line, phrase))
-            };
-            let memory = semitek::layer::Memory::here()?;
-            semitek::remap::save(
-                &mut dev,
-                &change,
-                &memory,
-                confirm,
-                std::thread::sleep,
-                &mut io::stdout(),
-            )?;
-        }
         [cmd] if cmd == "semitek-identity" => {
             print!(
                 "{}",
@@ -251,12 +212,6 @@ fn main() -> Result<()> {
             } else {
                 semitek::light::test(&mut dev, std::thread::sleep, &mut io::stdout())?;
             }
-        }
-        [cmd, path, flag] if cmd == "semitek-theme" && flag == "--write" => {
-            let theme = theme::Theme::parse(&serde_json::from_slice(&fs::read(path)?)?)?;
-            let mut dev = semitek::Device::open()?;
-            ignore_signals();
-            semitek::map::theme(&mut dev, &theme, std::thread::sleep, &mut io::stdout())?;
         }
         [cmd] if cmd == "identity" => {
             println!(
@@ -297,48 +252,10 @@ fn main() -> Result<()> {
         [cmd, path, rest @ ..] if cmd == "keymap" => {
             print!("{}", keymap::preview(&load(path)?, rest)?);
         }
-        [cmd, rest @ ..] if cmd == "key-set" && !rest.is_empty() => {
-            let changes = keymap::parse_changes(rest)?;
-            if !io::stdin().is_terminal() {
-                return Err(io::Error::other("key-set must run in a terminal"));
-            }
-            let path = backup_path("keymap")?;
-            let mut dev = Device::open(&discover()?)?;
-            let keep = |v: &Value| {
-                save(&path, v)?;
-                println!("Undo with  gk68 key-restore {path}");
-                Ok(())
-            };
-            live_keymap::key_set(
-                &mut dev,
-                None,
-                &changes,
-                keep,
-                |text| confirm_typed(text, 60, |line| live_switch::same_typed(line, text)),
-                std::thread::sleep,
-                &mut io::stdout(),
-            )?;
-        }
         [cmd, path] if cmd == "key-restore" => {
             let file = serde_json::from_slice(&fs::read(path)?)?;
             let mut dev = Device::open(&discover()?)?;
             live_keymap::key_restore(&mut dev, &file, std::thread::sleep, &mut io::stdout())?;
-        }
-        [cmd, rest @ ..] if cmd == "fn-set" && !rest.is_empty() => {
-            let (os, rest) = match rest {
-                [flag, rest @ ..] if flag == "--mac" => (keymap::FN_MAC, rest),
-                rest => (keymap::FN_WIN, rest),
-            };
-            let changes = keymap::parse_fn_changes(os, rest)?;
-            let path = backup_path("keymap")?;
-            let mut dev = Device::open(&discover()?)?;
-            let keep = |v: &Value| {
-                save(&path, v)?;
-                println!("Undo with  gk68 fn-restore {path}");
-                Ok(())
-            };
-            let out = &mut io::stdout();
-            live_keymap::fn_set(&mut dev, os, &changes, keep, std::thread::sleep, out)?;
         }
         [cmd, path] if cmd == "fn-restore" => {
             let file = serde_json::from_slice(&fs::read(path)?)?;
@@ -372,107 +289,18 @@ fn main() -> Result<()> {
             live::rgb_test(&mut dev, save, std::thread::sleep, &mut io::stdout())?;
             println!("RGB write test passed. Original saved in {path}");
         }
-        [cmd, rest @ ..] if cmd == "rgb-set" && !rest.is_empty() => {
-            let changes = rgb::parse(rest)?;
-            let path = backup_path("rgb")?;
-            let mut dev = Device::open(&discover()?)?;
-            let keep = |v: &Value| {
-                save(&path, v)?;
-                println!("Undo with  gk68 rgb-restore {path}");
-                Ok(())
-            };
-            live::rgb_set(
-                &mut dev,
-                &changes,
-                keep,
-                std::thread::sleep,
-                &mut io::stdout(),
-            )?;
-        }
-        [cmd, path, rest @ ..]
-            if cmd == "theme-set"
-                && (rest.is_empty() || (rest.len() == 2 && rest[0] == "--brightness")) =>
-        {
-            let theme = theme::Theme::parse(&serde_json::from_slice(&fs::read(path)?)?)?;
-            let changes = rgb::parse(&theme::show_args(rest.get(1).map(String::as_str)))?;
-            let saved = backup_path("theme")?;
-            let mut dev = Device::open(&discover()?)?;
-            let keep = |v: &Value| {
-                save(&saved, v)?;
-                println!("Undo with  gk68 theme-restore {saved}");
-                Ok(())
-            };
-            live_theme::theme_set(
-                &mut dev,
-                &theme.picture(),
-                &changes,
-                keep,
-                std::thread::sleep,
-                &mut io::stdout(),
-            )?;
-        }
-        [cmd, key, kind] if cmd == "switch-set" => {
-            let kind = live_switch::parse_args(key, kind)?;
-            if !io::stdin().is_terminal() {
-                return Err(io::Error::other("switch-set must run in a terminal"));
-            }
-            let path = backup_path("switch")?;
-            let mut dev = Device::open(&discover()?)?;
-            let keep = |v: &Value| {
-                save(&path, v)?;
-                println!("Undo with  gk68 switch-restore {path}");
-                Ok(())
-            };
-            live_switch::switch_set(
-                &mut dev,
-                kind,
-                keep,
-                || confirm_typed("i", 30, live_switch::confirms),
-                std::thread::sleep,
-                &mut io::stdout(),
-            )?;
-        }
-        [cmd, kind] if cmd == "switch-all" => {
-            let kind = live_switch::parse_kind(kind)?;
-            if !io::stdin().is_terminal() {
-                return Err(io::Error::other("switch-all must run in a terminal"));
-            }
-            let path = backup_path("switch-all")?;
-            let mut dev = Device::open(&discover()?)?;
-            let keep = |v: &Value| {
-                save(&path, v)?;
-                println!("Saved the current settings in {path}");
-                println!("Undo with  gk68 switch-all magnetic");
-                Ok(())
-            };
-            let phrase = live_switch::PHRASE;
-            live_switch::switch_all(
-                &mut dev,
-                kind,
-                keep,
-                || confirm_typed(phrase, 60, live_switch::confirms_phrase),
-                std::thread::sleep,
-                &mut io::stdout(),
-            )?;
-        }
         [cmd, path] if cmd == "switch-restore" => {
             let file = serde_json::from_slice(&fs::read(path)?)?;
+            if !io::stdin().is_terminal() {
+                return Err(io::Error::other("switch-restore must run in a terminal"));
+            }
             let mut dev = Device::open(&discover()?)?;
-            live_switch::switch_restore(&mut dev, &file, std::thread::sleep, &mut io::stdout())?;
-        }
-        [cmd, value] if cmd == "debounce-set" => {
-            let value = live_debounce::parse_value(value)?;
-            let path = backup_path("debounce")?;
-            let mut dev = Device::open(&discover()?)?;
-            let keep = |v: &Value| {
-                save(&path, v)?;
-                println!("Undo with  gk68 debounce-restore {path}");
-                Ok(())
-            };
-            live_debounce::debounce_set(
+            ignore_signals();
+            let phrase = live_switch::PHRASE;
+            live_switch::switches_restore(
                 &mut dev,
-                value,
-                keep,
+                &file,
+                || confirm_typed(phrase, 60, live_switch::confirms_phrase),
                 std::thread::sleep,
                 &mut io::stdout(),
             )?;
@@ -509,52 +337,9 @@ fn main() -> Result<()> {
             live_profile::profile_test(&mut dev, keep, std::thread::sleep, &mut io::stdout())?;
             println!("Profile test passed. Profile 1 is back and everything is as it was.");
         }
-        [cmd, n] if cmd == "profile-set" => {
-            let n = n.parse().ok().filter(|n| (1..=4).contains(n));
-            let n: u8 = n.ok_or_else(|| io::Error::other("Profiles are 1 to 4"))?;
-            let path = backup_path("profile")?;
-            let mut dev = Device::open(&discover()?)?;
-            let keep = |v: &Value| {
-                save(&path, v)?;
-                println!(
-                    "Undo with  gk68 profile-set {}",
-                    v["profile"].as_u64().unwrap_or(0) + 1
-                );
-                Ok(())
-            };
-            live_profile::profile_set(
-                &mut dev,
-                n - 1,
-                keep,
-                |text| confirm_typed(text, 60, |line| live_switch::same_typed(line, text)),
-                std::thread::sleep,
-                &mut io::stdout(),
-            )?;
-        }
         [cmd] if cmd == "profile-home" => {
             let mut dev = Device::open(&discover()?)?;
             live_profile::profile_home(&mut dev, std::thread::sleep, &mut io::stdout())?;
-        }
-        [cmd, name, value] if cmd == "option-set" => {
-            let change = live_options::Change::parse(name, value)?;
-            if !io::stdin().is_terminal() {
-                return Err(io::Error::other("option-set must run in a terminal"));
-            }
-            let path = backup_path("option")?;
-            let mut dev = Device::open(&discover()?)?;
-            let keep = |v: &Value| {
-                save(&path, v)?;
-                println!("Undo with  gk68 option-restore {path}");
-                Ok(())
-            };
-            live_options::option_set(
-                &mut dev,
-                change,
-                keep,
-                |text| confirm_typed(text, 60, |line| live_switch::same_typed(line, text)),
-                std::thread::sleep,
-                &mut io::stdout(),
-            )?;
         }
         [cmd, path] if cmd == "option-restore" => {
             let file = serde_json::from_slice(&fs::read(path)?)?;
@@ -577,17 +362,6 @@ fn main() -> Result<()> {
             let mut dev = Device::open(&discover()?)?;
             live_theme::theme_restore(&mut dev, &file, std::thread::sleep, &mut io::stdout())?;
         }
-        [cmd, name, flag] if cmd == "rgb-paint" && flag == "--write" => {
-            let paint = rgb::Paint::parse(name)?;
-            let path = backup_path("rgb")?;
-            let mut dev = Device::open(&discover()?)?;
-            let keep = |v: &Value| {
-                save(&path, v)?;
-                println!("Saved the current effect only. gk68 rgb-restore {path}");
-                Ok(())
-            };
-            live::paint_effects(&mut dev, paint, keep, std::thread::sleep, &mut io::stdout())?;
-        }
         [cmd, path] if cmd == "rgb-restore" => {
             let file = serde_json::from_slice(&fs::read(path)?)?;
             let mut dev = Device::open(&discover()?)?;
@@ -600,23 +374,7 @@ fn main() -> Result<()> {
             save(path, &data)?;
             println!("Saved partial snapshot to {path}");
         }
-        _ => {
-            return Err(io::Error::other(
-                "Usage: gk68 scan | identity | dynamic-light | chatter [SECONDS] | snapshot FILE | decode FILE [--all] \
-                 | diff OLD NEW | rgb FILE [CHANGES] | rgb-test NEW_FILE --write \
-                 | rgb-set CHANGES | rgb-restore FILE \
-                 | rgb-paint cyberpastel|dazzle --write | theme FILE [--slot 0-4] \
-                 | theme-set FILE [--brightness 1-4] | theme-restore SAVED_FILE \
-                 | debounce-set 0-10 | debounce-restore FILE \
-                 | profile-set 1-4 | profile-test --write | profile-home | macro-test --write | option-test --write | option-set NAME VALUE | option-restore FILE \
-                 | switch-set I mechanical|magnetic | switch-restore FILE \
-                 | switch-all mechanical|magnetic \
-                 | keymap FILE [--layer 0-3] KEY=ACTION... \
-                 | semitek-identity | semitek-light-test --write | semitek-map --write | semitek-learn --write | semitek-theme FILE --write | semitek-save FILE --write | semitek-counts | semitek-keys KEY=ACTION... --write | semitek-fn KEY=ACTION... --write | semitek-layer FILE --write | ut472-read | ut472-test --write | ut472-restore FILE | if68-read | if68-test --write | if68-restore FILE | if68-screen-open --write | if68-clock --write | if68-picture-test --write | if68-live-test --write | if68-switch-test --write | if68-erase-test --write | key-set KEY=ACTION... | key-restore FILE \
-                 | fn-test --write | fn-set [--mac] KEY=ACTION... | fn-restore FILE\n\
-                 Add --untested to a test or restore command for a version of a keyboard that nobody tested yet",
-            ));
-        }
+        _ => return Err(io::Error::other(USAGE)),
     }
     Ok(())
 }

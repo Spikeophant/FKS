@@ -74,6 +74,13 @@ Going back to a backup from the list uses the same writes as an ordinary change.
 tested on 2026-12-27 against simulated keyboards only, for every kind of backup. The owner's
 backup files from all earlier versions could be read.
 
+### Command line without setters
+
+The commands that change settings were removed on 2026-12-27, since the app has them. So was
+`if68-picture-test`, which damaged other pictures. `switch-restore` now takes the backups the
+app makes and no longer those of the old one-key command. That was tested against a simulated
+keyboard only.
+
 ### Screen streaming
 
 | Wired test on 2026-12-24 | Observation |

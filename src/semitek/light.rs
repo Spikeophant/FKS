@@ -145,7 +145,12 @@ impl Write {
             let count = PART.min(LIGHTS - start);
             page[2..4].copy_from_slice(&(start as u16 * 4).to_le_bytes());
             page[5] = count as u8 * 4;
-            for (out, color) in page[8..].chunks_exact_mut(4).zip(&colors[..count]) {
+            for (out, color) in page[8..]
+                .as_chunks_mut::<4>()
+                .0
+                .iter_mut()
+                .zip(&colors[..count])
+            {
                 out[..3].copy_from_slice(color);
                 out[3] = FULL;
             }

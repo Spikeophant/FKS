@@ -1,10 +1,8 @@
 //! Finds which light belongs to which key of the GK64. Rows are 22 lights apart, as
 //! on most boards of the family (igoigoigoigo/GK61-RGB-Software, MIT). The ends of
 //! the two lower rows differ from a GK61, so those are found by looking.
-use super::keys::themed;
 use super::light::{CYAN, DARK, LIGHTS, Picture, Port, with_lights};
 use crate::Result;
-use crate::theme::Theme;
 use std::io::Write as Out;
 use std::ops::RangeInclusive;
 use std::time::Duration;
@@ -88,21 +86,6 @@ pub fn find(dev: &mut impl Port, pause: impl Fn(Duration), out: &mut impl Out) -
             lights.rest(Duration::from_millis(100));
         }
         Ok(())
-    })
-}
-
-/// A theme on the whole keyboard.
-pub fn theme(
-    dev: &mut impl Port,
-    theme: &Theme,
-    pause: impl Fn(Duration),
-    out: &mut impl Out,
-) -> Result<()> {
-    let picture = themed(theme);
-    with_lights(dev, pause, out, |lights, out| {
-        writeln!(out, "20 s of {}", theme.name())?;
-        lights.show(&picture)?;
-        lights.hold(Duration::from_secs(20))
     })
 }
 

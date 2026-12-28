@@ -348,7 +348,7 @@ mod tests {
         Event::New((":1.5".into(), call), message(app, title))
     }
 
-    fn title<'a>(notes: &'a Notes) -> Option<&'a str> {
+    fn title(notes: &Notes) -> Option<&str> {
         notes.newest().map(|(_, message)| message.title.as_str())
     }
 

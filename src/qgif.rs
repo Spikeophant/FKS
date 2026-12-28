@@ -66,7 +66,7 @@ pub struct Movie {
 impl Movie {
     /// None if the format cannot hold this size.
     pub fn new(width: u16, height: u16) -> Option<Self> {
-        let fits = |side: u16| side % 4 == 0 && (4..=1024).contains(&side);
+        let fits = |side: u16| side.is_multiple_of(4) && (4..=1024).contains(&side);
         (fits(width) && fits(height)).then(|| Self {
             width: width.into(),
             height: height.into(),
