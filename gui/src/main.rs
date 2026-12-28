@@ -2,6 +2,7 @@
 //! Every write goes through the library's own set and restore functions.
 mod access;
 mod background;
+mod backups;
 mod board;
 mod gk64;
 mod lighting;
@@ -169,6 +170,8 @@ enum Status {
 struct Job {
     kind: Kind,
     restoring: bool,
+    /// Going back to a backup from the list.
+    earlier: bool,
     /// Lighting read back after the write.
     lights: Option<Lights>,
     settings: Option<Settings>,
@@ -214,6 +217,7 @@ struct App {
     /// Waits for that.
     asked_write: Option<Order>,
     report: report::Report,
+    backups: backups::Backups,
 
     /// The one on display. The rest of this struct is about the GK68, except
     /// the seven fields after this one and those before it.
@@ -302,6 +306,7 @@ enum Message {
     Accept,
     Decline,
     Report(report::Edit),
+    Backups(backups::Edit),
     Live(live::Edit),
     LiveNews(live::News),
     Nothing,
@@ -337,6 +342,7 @@ impl App {
             accepted: vec![],
             asked_write: None,
             report: report::Report::default(),
+            backups: backups::Backups::default(),
             keyboard: Keyboard::Gk68,
             plugged: vec![Keyboard::Gk68],
             gk64: gk64::Status::Reading,
@@ -484,6 +490,7 @@ impl App {
         self.job = Some(Job {
             kind: order.kind(),
             restoring: matches!(order, Order::Restore(_)),
+            earlier: matches!(order, Order::Earlier(_)),
             lights: None,
             settings: None,
             profile: None,
@@ -504,6 +511,12 @@ impl App {
     }
 
     fn done(&mut self, result: Result<(), String>) -> Task<Message> {
+        let after = self.finish(result);
+        // There is a new backup now.
+        Task::batch([after, self.backups.refresh()])
+    }
+
+    fn finish(&mut self, result: Result<(), String>) -> Task<Message> {
         let Some(job) = self.job.take() else {
             return Task::none();
         };
@@ -513,7 +526,9 @@ impl App {
         let undone = failed && matches!(
             job.kind,
             Kind::Keys | Kind::Fn | Kind::Switches | Kind::Option | Kind::Profile | Kind::ViaKeys(_) | Kind::ViaLights(_)
-        ) && !stuck;
+        ) && !stuck
+            // One of the two maps may be written already.
+            && !(job.earlier && job.kind == Kind::Fn);
         let left_changed = job.saved.is_some() && !undone;
         self.outcome = Some(result.map(|()| match job.kind {
             Kind::Gk64Layer if job.restoring => "Undone. Layer 3 has the earlier keys, Fn combos and macros again.",
@@ -521,6 +536,7 @@ impl App {
             Kind::Clock => "Done. The screen has the time of this computer.",
             Kind::Gk64Layer => "Done. The keyboard checked and stored it on layer 3. Press Fn+R to use it, and again to leave.",
             Kind::Gk64Lights => "Done. The keyboard checked and stored the theme on layer 3. Press Fn+R to see it.",
+            _ if job.earlier && left_changed => "Done. The backup is on the keyboard again and verified.",
             _ if !left_changed => "Already set. Nothing was written.",
             Kind::Keys | Kind::ViaKeys(_) => "Done. The new keys are on the keyboard and verified.",
             Kind::Fn => "Done. The new Fn combos are on the keyboard and verified.",
@@ -625,6 +641,9 @@ impl App {
         }
         if let Message::Report(edit) = message {
             return self.report.update(edit);
+        }
+        if let Message::Backups(edit @ backups::Edit::Found(_)) = message {
+            return backups::update(self, edit).1;
         }
         if self.job.is_some() && !about_write {
             return Task::none();
@@ -876,8 +895,16 @@ impl App {
                 }
             }
             Message::Closed(_) => {}
+            Message::Backups(edit) => {
+                if matches!(edit, backups::Edit::Open) {
+                    self.live.open = false;
+                }
+                let (order, task) = backups::update(self, edit);
+                return order.map_or(task, |order| self.write(order));
+            }
             Message::Live(edit) => {
                 if matches!(edit, live::Edit::Open) {
+                    self.backups.open = false;
                     let _ = self.report.update(report::Edit::Close);
                 }
                 if self.live.edit(edit) {
@@ -940,6 +967,15 @@ impl App {
             Keyboard::Gk68 => matches!(self.status, Status::Reading),
             Keyboard::If68 | Keyboard::Ut472 => matches!(self.via, via::Status::Reading),
             Keyboard::Gk64 => matches!(self.gk64, gk64::Status::Reading),
+        }
+    }
+
+    /// Whether the keyboard on display was read.
+    fn is_ready(&self) -> bool {
+        !self.plugged.is_empty() && match self.keyboard {
+            Keyboard::Gk68 => matches!(self.status, Status::Ready(_)),
+            Keyboard::If68 | Keyboard::Ut472 => matches!(self.via, via::Status::Ready(_)),
+            Keyboard::Gk64 => matches!(self.gk64, gk64::Status::Ready(_)),
         }
     }
 
@@ -1008,6 +1044,12 @@ impl App {
             text(state).size(14).color(MUTED).into(),
             space::horizontal().into(),
             plain(self.live.label(), self.job.is_none().then_some(Message::Live(live::Edit::Open))),
+            plain(
+                self.backups.label(),
+                (self.backups.open || self.is_ready())
+                    .then_some(Message::Backups(backups::Edit::Open))
+                    .filter(|_| self.job.is_none()),
+            ),
             plain("Read again", (!reading && self.job.is_none()).then_some(Message::Read)),
         ])
         // Otherwise closing the window does that.
@@ -1022,6 +1064,7 @@ impl App {
             _ if self.plugged.is_empty() => {
                 note("Plug in a GK68, IF68, GK64 or UT47.2 by USB. It shows up here by itself.", MUTED)
             }
+            _ if self.backups.open && self.is_ready() => backups::view(self),
             _ if self.keyboard.via().is_some() => responsive(|room| via::view(self, room)).into(),
             _ if self.keyboard == Keyboard::Gk64 => responsive(|room| gk64::view(self, room)).into(),
             Status::Reading => note("This takes a few seconds. Nothing is written.", MUTED),
@@ -2998,6 +3041,165 @@ mod tests {
         }
     }
 
+    /// A folder with these backups under the names the app gives them, oldest first,
+    /// and the window listing them.
+    fn list_backups(app: &mut App, files: &[(&str, &str)]) -> std::path::PathBuf {
+        let dir = std::path::PathBuf::from(temp_path()).with_extension("dir");
+        std::fs::create_dir(&dir).unwrap();
+        for (n, (prefix, path)) in files.iter().enumerate() {
+            std::fs::copy(path, dir.join(format!("{prefix}-{}.json", 1_700_000_000_000 + n))).unwrap();
+        }
+        if !app.backups.open {
+            click(app, "Backups");
+        }
+        let found = gk68::backups::list_in(&dir).map_err(|e| e.to_string());
+        let _ = app.update(Message::Backups(backups::Edit::Found(found)));
+        dir
+    }
+
+    /// What the window asked to write, with the path it picked.
+    fn earlier(app: &App, dir: &std::path::Path, name: &str) -> Order {
+        assert!(app.job.as_ref().unwrap().earlier);
+        let path = dir.join(name).to_str().unwrap().into();
+        Order::Earlier(Backup { kind: app.job.as_ref().unwrap().kind, path })
+    }
+
+    fn confirm(app: &mut App) {
+        let phrase = app.job.as_ref().unwrap().ask.unwrap();
+        let _ = app.update(Message::Typed(phrase.into()));
+        let _ = app.update(Message::Confirm);
+    }
+
+    #[test]
+    fn an_older_backup_can_be_picked_and_undone() {
+        let dev = fake();
+        let (mut app, order) = applying();
+        drive(&mut app, &dev, order, confirm);
+        let _ = app.update(loaded(dev.main()));
+        let first = app.undo.pop().unwrap();
+        let dir = list_backups(&mut app, &[("keymap", &first.path)]);
+        let has = |app: &App, words: &str| ui(app).find(words).is_ok();
+        assert!(has(&app, "1 difference") && !has(&app, "Restore keys"));
+        click(&mut app, "Show");
+        assert!(has(&app, "A: B  →  A") && !has(&app, "Restore Fn combos"));
+        // Not for another profile.
+        let mut keys = keys(dev.main());
+        (keys.layers[1], keys.profile) = (dev.main(), 1);
+        let board = |keys| Message::Loaded(Ok(Board { keys, lights: Ok(lights(RAIN)), settings: settings() }));
+        let _ = app.update(board(keys));
+        assert!(has(&app, "These are the keys of profile 1. Switch to it first.") && !has(&app, "Restore keys"));
+        let _ = app.update(Message::Backups(backups::Edit::Restore(Kind::Keys)));
+        assert!(app.job.is_none());
+        let _ = app.update(loaded(dev.main()));
+        // Asks for the phrase, and is undone without it.
+        for keep in [false, true] {
+            click(&mut app, "Restore keys");
+            let order = earlier(&app, &dir, "keymap-1700000000000.json");
+            let mut asked = 0;
+            drive(&mut app, &dev, order, |app| {
+                asked += 1;
+                if keep { confirm(app) } else { click(app, "Undo now") }
+            });
+            assert_eq!((asked, dev.main()[9] == BASE[9], app.undo.len()), (1, keep, usize::from(keep)));
+            let _ = app.update(loaded(dev.main()));
+        }
+        assert!(has(&app, "Same as now") && has(&app, "Done. The backup is on the keyboard again and verified."));
+        // What it replaced was saved, too.
+        let second = app.undo[0].clone();
+        click(&mut app, "Undo last change");
+        drive(&mut app, &dev, Order::Restore(second.clone()), |_| panic!());
+        assert!(dev.main()[9] == 0x0500 && app.undo.is_empty());
+        for path in [first.path, second.path] {
+            std::fs::remove_file(path).unwrap();
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn every_kind_of_backup_goes_back() {
+        let dev = fake();
+        let mut app = ready();
+        let theme = Box::new(app.themes[0].as_ref().unwrap().picture());
+        let orders = [
+            ("keymap", Order::Fn(FN_WIN, vec![(9, 0x0500)]), "Restore Fn combos"),
+            ("debounce", Order::Debounce(3), "Restore this"),
+            ("option", Order::Option(Change::Mac(true)), "Restore this"),
+            ("switch-all", Order::Switches(Switches::Mechanical), "Restore this"),
+            ("rgb", Order::Lights(["--mode", "steady"].map(String::from).into()), "Restore this"),
+            ("theme", Order::Theme(theme, 4), "Restore this"),
+        ];
+        let read = |app: &mut App| {
+            let dev = &mut dev.clone();
+            let board = Board { keys: read_keys(dev).unwrap(), lights: Ok(read_lights(dev).unwrap()), settings: settings::read(dev) };
+            let _ = app.update(Message::Loaded(Ok(board)));
+        };
+        for (prefix, order, button) in orders {
+            read(&mut app);
+            let Status::Ready(Board { keys, lights, settings }) = &app.status else { panic!() };
+            let before = format!("{keys:?}{lights:?}{settings:?}");
+            let _ = app.write(order.clone());
+            drive(&mut app, &dev, order, confirm);
+            assert!(matches!(app.outcome, Some(Ok(_))), "{prefix}: {:?}", app.outcome);
+            read(&mut app);
+            let path = app.undo.pop().unwrap().path;
+            let dir = list_backups(&mut app, &[(prefix, &path)]);
+            click(&mut app, "Show");
+            click(&mut app, button);
+            let order = earlier(&app, &dir, &format!("{prefix}-1700000000000.json"));
+            drive(&mut app, &dev, order, confirm);
+            assert!(matches!(app.outcome, Some(Ok(_))) && app.undo.len() == 1, "{prefix}: {:?}", app.outcome);
+            read(&mut app);
+            let Status::Ready(Board { keys, lights, settings }) = &app.status else { panic!() };
+            assert_eq!(format!("{keys:?}{lights:?}{settings:?}"), before, "{prefix}");
+            for path in [path, app.undo.pop().unwrap().path] {
+                std::fs::remove_file(path).unwrap();
+            }
+            std::fs::remove_dir_all(dir).unwrap();
+            click(&mut app, "Close backups");
+        }
+    }
+
+    #[test]
+    fn via_and_layer_backups_go_back() {
+        let dev = FakeVia::new();
+        let before = dev.state();
+        let mut app = on_if68(&dev);
+        assign(&mut app, 0, TAB, 0x2b);
+        let order = planned_order(&app);
+        click(&mut app, "Apply to keyboard");
+        drive_via(&mut app, &dev, order, confirm);
+        let _ = app.update(Message::ViaLoaded(Ok(dev.state())));
+        let path = app.undo.pop().unwrap().path;
+        let (memory, old, new) = (std::path::PathBuf::from(temp_path()), temp_path(), Layer::default());
+        let layer = serde_json::json!({"keys": {"Caps": "macro:m"}, "macros": {"m": {"type": "secret"}}});
+        std::fs::write(&old, layer.to_string()).unwrap();
+        // Only those of the keyboard on display are listed.
+        let dir = list_backups(&mut app, &[("if68", &path), ("gk64", &old)]);
+        assert!(ui(&app).find("Layer 3").is_err());
+        click(&mut app, "Show");
+        assert!(ui(&app).find("Windows: Tab: Tab  →  A").is_ok());
+        click(&mut app, "Restore this");
+        let order = earlier(&app, &dir, "if68-1700000000000.json");
+        drive_via(&mut app, &dev, order, confirm);
+        assert!(dev.state() == before && app.undo.len() == 1);
+        std::fs::remove_file(app.undo.pop().unwrap().path).unwrap();
+
+        plug(&mut app, &[Keyboard::Gk64]);
+        let _ = app.update(gk64_state(Some(new)));
+        click(&mut app, "Show");
+        assert!(ui(&app).find("Caps Lock: Built-in  →  Macro: m").is_ok() && ui(&app).find("Macro m: comes back").is_ok());
+        click(&mut app, "Restore this");
+        let order = earlier(&app, &dir, "gk64-1700000000001.json");
+        drive_gk64(&mut app, &FakeGk64::default(), &memory, order, confirm);
+        assert!(matches!(app.outcome, Some(Ok(_))), "{:?}", app.outcome);
+        assert!(Memory::at(memory.clone()).layer().unwrap() == Layer::parse(&layer).unwrap());
+        for path in [path, old] {
+            std::fs::remove_file(path).unwrap();
+        }
+        std::fs::remove_file(memory).unwrap();
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     #[test]
     fn a_failed_undo_stays_open_and_offers_the_backup() {
         let dev = Fake { accept: 1, ..fake() };
@@ -3510,5 +3712,29 @@ mod tests {
         let _ = app.update(Message::PickDebounce(8));
         let _ = app.update(Message::PickOption(Change::Rate(3)));
         draw(&app, "settings");
+        // Factory keys, debounce 10 and raindrop, from before three changes.
+        let (dev, mut files) = (fake(), vec![]);
+        for (prefix, order) in [
+            ("keymap", Order::Keys(0, vec![(9, 0x0500), (CAPS, 0x2900)])),
+            ("debounce", Order::Debounce(3)),
+            ("rgb", Order::Lights(["--mode", "steady"].map(String::from).into())),
+        ] {
+            let _ = app.write(order.clone());
+            drive(&mut app, &dev, order, confirm);
+            files.push((prefix, app.undo.pop().unwrap().path));
+        }
+        let _ = app.update(loaded(dev.main()));
+        let files: Vec<_> = files.iter().map(|(prefix, path)| (*prefix, path.as_str())).collect();
+        let folder = list_backups(&mut app, &files);
+        let path = folder.join("keymap-1700000000000.json").to_str().unwrap().to_string();
+        let _ = app.update(Message::Backups(backups::Edit::Pick(path)));
+        draw(&app, "backups");
+        app.untested = vec![Keyboard::Gk68];
+        app.backups.open = false;
+        draw(&app, "untested");
+        std::fs::remove_dir_all(folder).unwrap();
+        for (_, path) in files {
+            std::fs::remove_file(path).unwrap();
+        }
     }
 }

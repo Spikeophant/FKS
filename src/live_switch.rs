@@ -415,23 +415,41 @@ pub fn switches_restore(
     pause: impl Fn(Duration),
     out: &mut impl Write,
 ) -> Result<()> {
+    switches_set_from(dev, file, |_| Ok(()), confirm, pause, out)
+}
+
+/// The same, saving what is there now first.
+pub fn switches_set_from(
+    dev: &mut impl Port,
+    file: &Value,
+    save: impl FnOnce(&Value) -> Result<()>,
+    confirm: impl FnOnce() -> Result<bool>,
+    pause: impl Fn(Duration),
+    out: &mut impl Write,
+) -> Result<()> {
     let id = identity(dev.query([0x8f, 0, 0, 0, 0])?)?;
+    let to = saved_switches(file, &id)?;
+    if to == Switches::Mixed {
+        return Err(Error::other(
+            "Not a usable switch backup: the keys had different types, which cannot be written back",
+        ));
+    }
+    switches_set(dev, to, save, confirm, pause, out)
+}
+
+pub(crate) fn saved_switches(file: &Value, id: &Value) -> Result<Switches> {
     let bad = |why: &str| Error::other(format!("Not a usable switch backup: {why}"));
     if file["kind"] != "switch_all_original" {
         return Err(bad("not saved by switch-all"));
     }
-    if file["identity"] != id {
+    if file["identity"] != *id {
         return Err(bad("saved from a different model or firmware"));
     }
     let saved = saved_settings(file)?;
-    if *file != record_all(&id, &saved) {
+    if *file != record_all(id, &saved) {
         return Err(bad("unexpected contents"));
     }
-    let to = Switches::of(&saved[SWITCHES]);
-    if to == Switches::Mixed {
-        return Err(bad("the keys had different types, which cannot be written back"));
-    }
-    switches_set(dev, to, |_| Ok(()), confirm, pause, out)
+    Ok(Switches::of(&saved[SWITCHES]))
 }
 
 pub fn switch_restore(
@@ -769,6 +787,15 @@ mod tests {
         assert_eq!(dev.data[SWITCHES], [0; 128]);
         assert!(restore(&mut dev, &was_mechanical, Ok(false)).is_err());
         assert_eq!(dev.data[SWITCHES], [0; 128]);
+
+        // The same with a backup of what was there.
+        let mut kept = None;
+        let keep = |v: &Value| {
+            kept = Some(saved_switches(v, &v["identity"]).unwrap());
+            Ok(())
+        };
+        switches_set_from(&mut dev, &was_mechanical, keep, || Ok(true), |_| (), &mut vec![]).unwrap();
+        assert!(kept == Some(Switches::Magnetic) && dev.data[SWITCHES] == table(7).unwrap());
 
         // A mixed board can be read and changed, but not put back.
         let mut dev = damaged();

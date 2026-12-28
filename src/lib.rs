@@ -1,6 +1,7 @@
 //! Everything that talks to or interprets the GK68. The CLI and the GUI both
 //! use this. Raw sending stays private: callers can only pass checked frames.
 pub mod access;
+pub mod backups;
 pub mod boards;
 pub mod chatter;
 pub mod decode;

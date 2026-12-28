@@ -124,6 +124,13 @@ keeps running, and starting it again brings the window back. While the window is
 closed, only live features use the keyboards. A change that waits for a typed confirmation
 is undone before the window closes or the app quits.
 
+**Backups** at the top of the window lists what earlier changes to this keyboard saved in
+`~/.local/state/gk68`. It shows what going back to one would change. Going back is a change
+like any other. It saves what is there now, is checked, and can be undone. If it changes
+keys you type with, it asks for the typed confirmation. It cannot bring back what has no
+backup, such as the GIFs of the IF68, or the GK64 lighting. Backups of the GK64 contain its
+macros as plain text.
+
 The GUI includes CyberPastel. To add [GMK Metropolis](themes/gmk-metropolis.json),
 run the following from the checkout and restart the GUI.
 

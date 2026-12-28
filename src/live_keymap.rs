@@ -138,9 +138,19 @@ impl Keys {
 /// Read only. Same checks as before a write.
 pub fn read_keys(dev: &mut impl Port) -> Result<Keys> {
     let (_, profile, maps) = preflight(dev, &mut std::io::sink())?;
+    Ok(listed(profile, &maps))
+}
+
+fn listed(profile: u8, maps: &Maps) -> Keys {
     let list = |n: usize| (0..128).map(|i| get(&maps[n], i)).collect();
     let layers = [0, 4, 8, 12].map(list);
-    Ok(Keys { profile, layers, fn_win: list(16), fn_mac: list(17) })
+    Keys { profile, layers, fn_win: list(16), fn_mac: list(17) }
+}
+
+/// What a backup holds, for showing. Sends nothing.
+pub(crate) fn saved_keys(file: &Value) -> Result<Keys> {
+    let (profile, maps) = saved_maps(file, &file["identity"])?;
+    Ok(listed(profile, &maps))
 }
 
 /// `planned_for` is the profile the changes were picked for, if known.
@@ -153,8 +163,6 @@ pub fn key_set(
     pause: impl Fn(Duration),
     out: &mut impl Write,
 ) -> Result<()> {
-    let slots: Vec<usize> = wanted.iter().map(|c| c.0).collect();
-    let phrase = phrase(&slots)?;
     let (id, profile, original) = preflight(dev, out)?;
     if planned_for.is_some_and(|n| n != profile) {
         return Err(Error::other(format!(
@@ -171,6 +179,8 @@ pub fn key_set(
         let _ = writeln!(out, "Already set. Nothing was written.");
         return Ok(());
     }
+    let slots: Vec<usize> = changes.iter().map(|c| c.0).collect();
+    let phrase = phrase(&slots)?;
     let old: Vec<Change> = changes.iter().map(|&(i, _)| (i, get(now, i))).collect();
     for &(i, value) in changes.iter().chain(&old) {
         place.check(i, value).map_err(|_| {
@@ -197,6 +207,45 @@ pub fn key_set(
     }))
 }
 
+/// The keys from a backup, as a change like any other. That profile must be the active one.
+pub fn key_set_from(
+    dev: &mut impl Port,
+    file: &Value,
+    save: impl FnOnce(&Value) -> Result<()>,
+    confirm: impl FnOnce(&'static str) -> Result<bool>,
+    pause: impl Fn(Duration),
+    out: &mut impl Write,
+) -> Result<()> {
+    let id = identity(dev.query([0x8f, 0, 0, 0, 0])?)?;
+    let (profile, maps) = saved_maps(file, &id)?;
+    let wanted = all(&maps, Place::Layer(profile));
+    key_set(dev, Some(profile), &wanted, save, confirm, pause, out)
+}
+
+/// Both Fn maps from a backup, each as a change like any other.
+pub fn fn_set_from(
+    dev: &mut impl Port,
+    file: &Value,
+    save: impl FnOnce(&Value) -> Result<()>,
+    pause: impl Fn(Duration),
+    out: &mut impl Write,
+) -> Result<()> {
+    let id = identity(dev.query([0x8f, 0, 0, 0, 0])?)?;
+    let (_, maps) = saved_maps(file, &id)?;
+    // A backup holds both maps, so the first one is enough.
+    let mut save = Some(save);
+    for os in [FN_WIN, FN_MAC] {
+        let wanted = all(&maps, Place::Fn(os));
+        let keep = |v: &Value| save.take().map_or(Ok(()), |save| save(v));
+        fn_set(dev, os, &wanted, keep, &pause, out)?;
+    }
+    Ok(())
+}
+
+fn all(maps: &Maps, place: Place) -> Vec<Change> {
+    (0..128).map(|i| (i, get(&maps[place.index()], i))).collect()
+}
+
 /// Fn combos cannot stop normal typing, so nothing has to be typed to keep
 /// them. A failed check still puts the old ones back.
 pub fn fn_set(
@@ -208,12 +257,12 @@ pub fn fn_set(
     out: &mut impl Write,
 ) -> Result<()> {
     let place = Place::Fn(os);
-    for &(i, value) in wanted {
-        place.check(i, value)?;
-    }
     let (id, profile, original) = preflight(dev, out)?;
     let now = &original[place.index()];
     let changes: Vec<Change> = wanted.iter().copied().filter(|&(i, v)| get(now, i) != v).collect();
+    for &(i, value) in &changes {
+        place.check(i, value)?;
+    }
     if changes.is_empty() {
         let _ = writeln!(out, "Already set. Nothing was written.");
         return Ok(());
@@ -267,33 +316,8 @@ fn restore(
     out: &mut impl Write,
 ) -> Result<()> {
     let (id, active, now) = preflight(dev, out)?;
+    let (profile, saved) = saved_maps(file, &id)?;
     let bad = |why: &str| Error::other(format!("Not a usable keymap backup: {why}"));
-    if file["kind"] != "keymap_original" {
-        return Err(bad("not saved by a key or Fn command"));
-    }
-    if file["identity"] != id {
-        return Err(bad("saved from a different model or firmware"));
-    }
-    // Only some maps are restored, but the whole file must be intact.
-    let mut saved: Maps = vec![];
-    for n in 0..18 {
-        let text = file["maps"][matrix_name(n)].as_str().unwrap_or_default();
-        let byte = |i: usize| text.get(i..i + 2).and_then(|t| u8::from_str_radix(t, 16).ok());
-        let data: Option<Vec<u8>> = (0..512).map(|i| byte(i * 2)).collect();
-        saved.push(data.ok_or_else(|| bad("damaged keymap"))?);
-    }
-    // Files from before 2026-12-24 have no profile. All were made on the first.
-    let profile = match file.get("profile") {
-        None => 0,
-        Some(n) => n.as_u64().filter(|&n| n < 4).ok_or_else(|| bad("no such profile"))? as u8,
-    };
-    let mut good = record(&id, profile, &saved);
-    if file.get("profile").is_none() {
-        good.as_object_mut().unwrap().remove("profile");
-    }
-    if *file != good {
-        return Err(bad("unexpected contents"));
-    }
     let places = places(profile);
     if places.iter().any(|p| matches!(p, Place::Layer(n) if *n != active)) {
         return Err(Error::other(format!(
@@ -328,6 +352,37 @@ fn restore(
     }
     let _ = writeln!(out, "Restored   no other key on any layer changed");
     Ok(())
+}
+
+/// Only some maps are used, but the whole file must be intact.
+fn saved_maps(file: &Value, id: &Value) -> Result<(u8, Maps)> {
+    let bad = |why: &str| Error::other(format!("Not a usable keymap backup: {why}"));
+    if file["kind"] != "keymap_original" {
+        return Err(bad("not saved by a key or Fn command"));
+    }
+    if file["identity"] != *id {
+        return Err(bad("saved from a different model or firmware"));
+    }
+    let mut saved: Maps = vec![];
+    for n in 0..18 {
+        let text = file["maps"][matrix_name(n)].as_str().unwrap_or_default();
+        let byte = |i: usize| text.get(i..i + 2).and_then(|t| u8::from_str_radix(t, 16).ok());
+        let data: Option<Vec<u8>> = (0..512).map(|i| byte(i * 2)).collect();
+        saved.push(data.ok_or_else(|| bad("damaged keymap"))?);
+    }
+    // Files from before 2026-12-24 have no profile. All were made on the first.
+    let profile = match file.get("profile") {
+        None => 0,
+        Some(n) => n.as_u64().filter(|&n| n < 4).ok_or_else(|| bad("no such profile"))? as u8,
+    };
+    let mut good = record(id, profile, &saved);
+    if file.get("profile").is_none() {
+        good.as_object_mut().unwrap().remove("profile");
+    }
+    if *file != good {
+        return Err(bad("unexpected contents"));
+    }
+    Ok((profile, saved))
 }
 
 fn write_checked(
@@ -683,6 +738,52 @@ mod tests {
             let error = restore(&mut dev, &file).unwrap_err().to_string();
             assert!(error.contains("Not a usable") && dev.writes.is_empty());
         }
+    }
+
+    #[test]
+    fn a_backup_goes_back_like_a_change() {
+        let file = record(&identity(sim().query([0x8f, 0, 0, 0, 0]).unwrap()).unwrap(), 0, &sim().maps);
+        let mut start = sim();
+        start.maps[0][3 * 4..][..4].copy_from_slice(&0x2900u32.to_be_bytes());
+        start.maps[16][38 * 4..][..4].copy_from_slice(&0x0400u32.to_be_bytes());
+        start.maps[17][38 * 4..][..4].copy_from_slice(&0x0500u32.to_be_bytes());
+        let changed = start.maps.clone();
+        let mut dev = start;
+        // Refused by typing nothing, then kept.
+        for answer in [false, true] {
+            let mut kept = None;
+            let keep = |v: &Value| {
+                kept = Some(v.clone());
+                Ok(())
+            };
+            let result = key_set_from(&mut dev, &file, keep, |_| Ok(answer), |_| (), &mut vec![]);
+            assert_eq!((result.is_ok(), kept.unwrap()["profile"].clone()), (answer, json!(0)));
+            assert_eq!(dev.maps == changed, !answer);
+        }
+        assert!(dev.maps[0] == sim().maps[0] && dev.maps[16..] == changed[16..], "only the keys");
+        let mut saves = 0;
+        let keep = |v: &Value| {
+            saves += 1;
+            assert_eq!(v["maps"]["fn_mac"], hex(&changed[17]));
+            Ok(())
+        };
+        fn_set_from(&mut dev, &file, keep, |_| (), &mut vec![]).unwrap();
+        assert!(saves == 1 && dev.maps == sim().maps && dev.fn_writes.len() == 2);
+        // Nothing left to do, another profile, and a damaged file.
+        let sent = (dev.writes.len(), dev.fn_writes.len());
+        let from = |dev: &mut Sim, file: &Value| {
+            let keys = key_set_from(dev, file, |_| panic!(), |_| panic!(), |_| (), &mut vec![]);
+            let combos = fn_set_from(dev, file, |_| panic!(), |_| (), &mut vec![]);
+            (keys.is_ok(), combos.is_ok())
+        };
+        assert_eq!(from(&mut dev, &file), (true, true));
+        dev.active = 1;
+        assert_eq!(from(&mut dev, &file), (false, true));
+        dev.active = 0;
+        let mut bad = file.clone();
+        bad["extra"] = json!(1);
+        assert_eq!(from(&mut dev, &bad), (false, false));
+        assert_eq!((dev.writes.len(), dev.fn_writes.len()), sent);
     }
 
     fn run_fn(dev: &mut Sim) -> (Result<()>, bool) {

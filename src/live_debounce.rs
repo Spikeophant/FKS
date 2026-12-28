@@ -122,17 +122,7 @@ pub fn debounce_restore(
     out: &mut impl Write,
 ) -> Result<()> {
     let (id, now) = preflight(dev)?;
-    let bad = |why: &str| Error::other(format!("Not a usable debounce backup: {why}"));
-    if file["kind"] != "debounce_original" {
-        return Err(bad("not saved by debounce-set"));
-    }
-    if file["identity"] != id {
-        return Err(bad("saved from a different model or firmware"));
-    }
-    let saved = value_of(&parse_page(&file["debounce_reply"])?)?;
-    if *file != record(&id, saved)? {
-        return Err(bad("unexpected contents"));
-    }
+    let saved = saved_debounce(file, &id)?;
     let _ = writeln!(out, "Current    {}", describe(now));
     if now == saved {
         let _ = writeln!(out, "Already matches the saved value. Nothing was written.");
@@ -144,6 +134,32 @@ pub fn debounce_restore(
     Ok(())
 }
 
+/// The value from a backup, as a change like any other.
+pub fn debounce_set_from(
+    dev: &mut impl Port,
+    file: &Value,
+    save: impl FnOnce(&Value) -> Result<()>,
+    pause: impl Fn(Duration),
+    out: &mut impl Write,
+) -> Result<()> {
+    let id = identity(dev.query([0x8f, 0, 0, 0, 0])?)?;
+    debounce_set(dev, saved_debounce(file, &id)?, save, pause, out)
+}
+
+pub(crate) fn saved_debounce(file: &Value, id: &Value) -> Result<u8> {
+    let bad = |why: &str| Error::other(format!("Not a usable debounce backup: {why}"));
+    if file["kind"] != "debounce_original" {
+        return Err(bad("not saved by debounce-set"));
+    }
+    if file["identity"] != *id {
+        return Err(bad("saved from a different model or firmware"));
+    }
+    let saved = value_of(&parse_page(&file["debounce_reply"])?)?;
+    if *file != record(id, saved)? {
+        return Err(bad("unexpected contents"));
+    }
+    Ok(saved)
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -276,6 +292,22 @@ mod tests {
         let full = |_: &Value| Err(Error::other("disk full"));
         assert!(debounce_set(&mut dev, 5, full, |_| (), &mut vec![]).is_err());
         assert!(dev.writes.is_empty());
+    }
+
+    #[test]
+    fn a_backup_goes_back_like_a_change() {
+        let mut dev = Sim { value: 3, ..Sim::default() };
+        let file = record(&identity(dev.query([0x8f, 0, 0, 0, 0]).unwrap()).unwrap(), 5).unwrap();
+        let mut kept = None;
+        let keep = |v: &Value| {
+            kept = Some(v.clone());
+            Ok(())
+        };
+        debounce_set_from(&mut dev, &file, keep, |_| (), &mut vec![]).unwrap();
+        assert!(dev.value == 5 && dev.writes.len() == 1);
+        assert_eq!(saved_debounce(&kept.unwrap(), &file["identity"]).unwrap(), 3);
+        dev.wrong_model = true;
+        assert!(debounce_set_from(&mut dev, &file, |_| panic!(), |_| (), &mut vec![]).is_err());
     }
 
     #[test]

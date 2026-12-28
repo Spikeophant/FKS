@@ -59,6 +59,12 @@ pub struct Board {
     pub effects: &'static [&'static str],
 }
 
+impl std::fmt::Debug for Board {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str(self.usb.name)
+    }
+}
+
 impl Board {
     pub fn shape(&self, at: (u8, u8)) -> (f32, f32) {
         let found = self.shapes.iter().find(|shape| shape.0 == at);

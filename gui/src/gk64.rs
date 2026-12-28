@@ -56,7 +56,7 @@ pub fn read() -> Result<Box<State>, String> {
 
 /// Something to put on a key. None is what is built in.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Action(Option<Does>);
+pub struct Action(pub Option<Does>);
 
 impl std::fmt::Display for Action {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {

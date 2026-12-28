@@ -176,6 +176,13 @@ live-run rules separately before touching any connected keyboard.
   ends. Take turns through the shared lock files.
 - Turning a feature on is a live run. The rules for live runs apply when an agent does it.
 
+## Backups page
+
+- Going back to a backup (gui/src/backups.rs) saves the current state first. Keys, settings and
+  switch types undo themselves on a mismatch and ask for the phrase like any change. Lighting is
+  left for the user to undo. Do not call the plain `*_restore` functions from there, they do not
+  save first. Never show what is in a macro.
+
 ## Implementation and review
 
 - Review and stage changes. The owner authors commits. The library holds

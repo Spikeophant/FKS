@@ -119,11 +119,12 @@ pub fn theme_set(
     Ok(())
 }
 
-fn shows_slot(v: &[u8]) -> bool {
+/// Whether slot 4 is on display.
+pub fn shows_slot(v: &[u8]) -> bool {
     v[0] == 13 && usize::from(v[3] >> 4) == SLOT
 }
 
-fn saved_theme(file: &Value, id: &Value) -> Result<(Page, Frame, Picture)> {
+pub(crate) fn saved_theme(file: &Value, id: &Value) -> Result<(Page, Frame, Picture)> {
     let bad = |why: &str| Error::other(format!("Not a usable theme backup: {why}"));
     if file["kind"] != "theme_original" {
         return Err(bad("not saved by theme-set"));
@@ -147,6 +148,25 @@ fn saved_theme(file: &Value, id: &Value) -> Result<(Page, Frame, Picture)> {
         return Err(bad("contents do not agree with each other"));
     }
     Ok((rgb, frame, pictures[SLOT]))
+}
+
+/// The same as theme_restore, saving what is there now first.
+pub fn theme_set_from(
+    dev: &mut impl Port,
+    file: &Value,
+    save: impl FnOnce(&Value) -> Result<()>,
+    pause: impl Fn(Duration),
+    out: &mut impl Write,
+) -> Result<()> {
+    let (id, now) = preflight(dev)?;
+    let (rgb, _, picture) = saved_theme(file, &id)?;
+    let before = stable_pictures(dev)?;
+    if before[SLOT] != picture || (shows_slot(&now[1..8]) && now != rgb) {
+        // Or it could not be put back.
+        slot_frames(&before[SLOT])?;
+        save(&backup(&id, &now, &Frame::new(fields(&now)?.0)?, &before))?;
+    }
+    theme_restore(dev, file, pause, out)
 }
 
 /// Put slot 4 back. The old lighting returns first, and only if slot 4 is on
@@ -320,6 +340,30 @@ mod tests {
 
     fn restore(dev: &mut Sim, file: &Value) -> Result<()> {
         theme_restore(dev, file, |_| (), &mut vec![])
+    }
+
+    #[test]
+    fn a_backup_goes_back_like_a_change() {
+        let mut dev = sim(RAIN);
+        let before = dev.pictures;
+        let file = set(&mut dev, &[]).1.unwrap();
+        let mut kept = None;
+        let keep = |v: &Value| {
+            kept = Some(v.clone());
+            Ok(())
+        };
+        theme_set_from(&mut dev, &file, keep, |_| (), &mut vec![]).unwrap();
+        assert!(dev.rgb == RAIN && dev.pictures == before);
+        let (_, _, picture) = saved_theme(&kept.unwrap(), &file["identity"]).unwrap();
+        assert!(picture == theme());
+        dev.log.clear();
+        theme_set_from(&mut dev, &file, |_| panic!("nothing to do"), |_| (), &mut vec![]).unwrap();
+        assert!(dev.log.is_empty());
+        // Nothing is written if there is no backup.
+        let _ = set(&mut dev, &[]);
+        dev.log.clear();
+        let full = |_: &Value| Err(Error::other("disk full"));
+        assert!(theme_set_from(&mut dev, &file, full, |_| (), &mut vec![]).is_err() && dev.log.is_empty());
     }
 
     #[test]

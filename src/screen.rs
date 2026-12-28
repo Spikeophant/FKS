@@ -67,7 +67,7 @@ impl Moment {
         Self::local(since.map_err(Error::other)?.as_secs() as i64)
     }
 
-    fn local(seconds: i64) -> Result<Self> {
+    pub(crate) fn local(seconds: i64) -> Result<Self> {
         let mut tm = Tm { parts: [0; 9], offset: 0, zone: std::ptr::null() };
         // Both pointers are valid for the call, and Tm has the layout of glibc.
         if unsafe { localtime_r(&seconds, &mut tm) }.is_null() {

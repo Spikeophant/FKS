@@ -1,12 +1,12 @@
 //! Runs one write on its own thread and talks to the window by channel.
 //! The library does the checking, saving and undoing.
-use gk68::live::{Port, paint_effects, read_lights, rgb_restore, rgb_set};
-use gk68::live_debounce::{debounce_restore, debounce_set};
-use gk68::live_keymap::{fn_restore, fn_set, key_restore, key_set};
-use gk68::live_options::{Change, option_restore, option_set};
+use gk68::live::{Port, paint_effects, read_lights, rgb_restore, rgb_set, rgb_set_from};
+use gk68::live_debounce::{debounce_restore, debounce_set, debounce_set_from};
+use gk68::live_keymap::{fn_restore, fn_set, fn_set_from, key_restore, key_set, key_set_from};
+use gk68::live_options::{Change, option_restore, option_set, option_set_from};
 use gk68::live_profile::{profile_restore, profile_set, read_profile};
-use gk68::live_switch::{PHRASE, Switches, switches_restore, switches_set};
-use gk68::live_theme::{theme_restore, theme_set};
+use gk68::live_switch::{PHRASE, Switches, switches_restore, switches_set, switches_set_from};
+use gk68::live_theme::{theme_restore, theme_set, theme_set_from};
 use gk68::rgb::{self, Lights, Paint};
 use gk68::theme::{Picture, show_args};
 use gk68::if68::IF68;
@@ -97,7 +97,10 @@ pub enum Order {
     Clock,
     Gk64Layer(Layer),
     Gk64Lights(Box<semitek::light::Picture>),
+    /// Takes back the last change.
     Restore(Backup),
+    /// Goes back to any backup, as a change that can be undone too.
+    Earlier(Backup),
 }
 
 impl Order {
@@ -117,7 +120,7 @@ impl Order {
             Order::Clock => Kind::Clock,
             Order::Gk64Layer(_) => Kind::Gk64Layer,
             Order::Gk64Lights(_) => Kind::Gk64Lights,
-            Order::Restore(backup) => backup.kind,
+            Order::Restore(backup) | Order::Earlier(backup) => backup.kind,
         }
     }
 }
@@ -233,6 +236,10 @@ pub fn run_via<L: via::Link>(
             let file = serde_json::from_slice(&std::fs::read(path)?)?;
             live_via::restore(&mut dev, board, &file, pause, out)
         }
+        Order::Earlier(Backup { path, .. }) => {
+            let file = serde_json::from_slice(&std::fs::read(path)?)?;
+            live_via::set_from(&mut dev, board, &file, keep, confirm, pause, out)
+        }
         _ => Err(wrong_keyboard()),
     });
     let _ = events.unbounded_send(Event::Done(result.map_err(|e| e.to_string())));
@@ -275,7 +282,14 @@ pub fn run_gk64<P: semitek::light::Port>(
         let _ = events.unbounded_send(Event::Ask(phrase));
         Ok(wait(events, answers, tick))
     };
-    let result = open().and_then(|mut dev| match order {
+    // A backup is a layer like any other.
+    let order = match order {
+        Order::Earlier(Backup { kind: Kind::Gk64Layer, path }) => std::fs::read(path)
+            .and_then(|bytes| Layer::parse(&serde_json::from_slice(&bytes)?))
+            .map(Order::Gk64Layer),
+        order => Ok(order),
+    };
+    let result = order.and_then(|order| Ok((order, open()?))).and_then(|(order, mut dev)| match order {
         Order::Gk64Layer(layer) => {
             let change = remap::Change::of(&layer)?;
             if let Some(old) = memory.layer() {
@@ -342,6 +356,21 @@ fn carry_out(
             profile_set(dev, n, |v| keep("profile", v), confirm, pause, out)
         }
         Order::ViaKeys(..) | Order::ViaLights(..) | Order::Clock | Order::Gk64Layer(_) | Order::Gk64Lights(_) => Err(wrong_keyboard()),
+        Order::Earlier(Backup { kind, path }) => {
+            let file = serde_json::from_slice(&std::fs::read(path)?)?;
+            match kind {
+                Kind::Keys => key_set_from(dev, &file, |v| keep("keymap", v), confirm, pause, out),
+                Kind::Fn => fn_set_from(dev, &file, |v| keep("keymap", v), pause, out),
+                Kind::Lights => rgb_set_from(dev, &file, |v| keep("rgb", v), pause, out),
+                Kind::Theme => theme_set_from(dev, &file, |v| keep("theme", v), pause, out),
+                Kind::Debounce => debounce_set_from(dev, &file, |v| keep("debounce", v), pause, out),
+                Kind::Option => option_set_from(dev, &file, |v| keep("option", v), confirm, pause, out),
+                Kind::Switches => {
+                    switches_set_from(dev, &file, |v| keep("switch-all", v), || confirm(PHRASE), pause, out)
+                }
+                _ => Err(Error::other("This backup is not for going back to. Nothing was written")),
+            }
+        }
         Order::Restore(Backup { kind, path }) => {
             let file = serde_json::from_slice(&std::fs::read(path)?)?;
             match kind {

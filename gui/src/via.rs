@@ -185,6 +185,37 @@ fn layer_name(board: &Board, n: usize) -> String {
     board.layers.get(n).map_or_else(|| format!("Layer {n}"), |name| (*name).into())
 }
 
+/// What going from one state to another changes, in words.
+pub fn differences(board: &Board, now: &State, then: &State) -> Vec<String> {
+    let mut spots = vec![];
+    for layer in 0..now.layers.len() as u8 {
+        for (row, col) in (0..board.rows).flat_map(|row| (0..board.cols).map(move |col| (row, col))) {
+            spots.push(Spot::Key { layer, row, col });
+        }
+        spots.extend([false, true].map(|clockwise| Spot::Knob { layer, clockwise }));
+    }
+    let changes = spots.into_iter().filter_map(|spot| {
+        let (a, b) = (held(board, now, spot)?, held(board, then, spot)?);
+        (a != b).then(|| format!("{}: {}  →  {}", spot_name(board, now, spot), board.name(a), board.name(b)))
+    });
+    let mut out: Vec<_> = changes.collect();
+    if let (Ok(a), Ok(b)) = (&now.lighting, &then.lighting) {
+        let effect = |n: u8| board.effects.get(usize::from(n)).map_or_else(|| format!("Effect {n}"), |name| (*name).into());
+        let color = |light: &Lighting| format!("hue {} and saturation {}", light.hue, light.saturation);
+        for (name, a, b) in [
+            ("Effect", effect(a.effect), effect(b.effect)),
+            ("Brightness", a.brightness.to_string(), b.brightness.to_string()),
+            ("Speed", a.speed.to_string(), b.speed.to_string()),
+            ("Color", color(a), color(b)),
+        ] {
+            if a != b {
+                out.push(format!("{name}: {a}  →  {b}"));
+            }
+        }
+    }
+    out
+}
+
 /// What to press for an action, as the keyboard is set up now. Layers 0 and 1 are for
 /// Windows and Mac, and 2 and 3 are what Fn does there.
 pub fn presses(board: &Board, state: &State, action: u16) -> Vec<String> {

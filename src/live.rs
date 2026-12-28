@@ -195,6 +195,21 @@ pub(crate) fn saved_setting(file: &Value, id: &Value) -> Result<(Page, Frame)> {
     Ok((page, frame))
 }
 
+/// The same as rgb_restore, saving what is there now first.
+pub fn rgb_set_from(
+    dev: &mut impl Port,
+    file: &Value,
+    save: impl FnOnce(&Value) -> Result<()>,
+    pause: impl Fn(Duration),
+    out: &mut impl Write,
+) -> Result<()> {
+    let (id, now) = preflight(dev)?;
+    if saved_setting(file, &id)?.0 != now {
+        save(&record("rgb_original", &id, &now, &Frame::new(fields(&now)?.0)?))?;
+    }
+    rgb_restore(dev, file, pause, out)
+}
+
 /// Write a saved setting back once and verify the whole reply.
 pub fn rgb_restore(
     dev: &mut impl Port,
@@ -565,6 +580,27 @@ mod tests {
 
     fn restore(dev: &mut Sim, file: &Value) -> Result<()> {
         rgb_restore(dev, file, |_| (), &mut vec![])
+    }
+
+    #[test]
+    fn a_backup_goes_back_like_a_change() {
+        let mut dev = sim(NOW);
+        let file = set(&mut dev, "--mode steady --color 7850DC").1.unwrap();
+        let changed = dev.rgb;
+        let mut kept = None;
+        let keep = |v: &Value| {
+            kept = Some(v.clone());
+            Ok(())
+        };
+        rgb_set_from(&mut dev, &file, keep, |_| (), &mut vec![]).unwrap();
+        assert!(dev.rgb == NOW && dev.writes.len() == 2);
+        rgb_set_from(&mut dev, &file, |_| panic!("nothing to do"), |_| (), &mut vec![]).unwrap();
+        restore(&mut dev, &kept.unwrap()).unwrap();
+        assert!(dev.rgb == changed && dev.writes.len() == 3);
+        // Nothing is written if there is no backup.
+        let full = |_: &Value| Err(Error::other("disk full"));
+        assert!(rgb_set_from(&mut dev, &file, full, |_| (), &mut vec![]).is_err());
+        assert_eq!(dev.writes.len(), 3);
     }
 
     #[test]

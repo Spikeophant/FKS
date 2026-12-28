@@ -68,6 +68,12 @@ was not tried.
 Refusing changes to untested versions was tested without a keyboard on 2026-12-27, down to the
 functions that send. No other version of a keyboard was available.
 
+### Backups page
+
+Going back to a backup from the list uses the same writes as an ordinary change. It was
+tested on 2026-12-27 against simulated keyboards only, for every kind of backup. The owner's
+backup files from all earlier versions could be read.
+
 ### Screen streaming
 
 | Wired test on 2026-12-24 | Observation |

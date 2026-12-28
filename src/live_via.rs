@@ -327,7 +327,7 @@ pub(crate) fn record(board: &Board, state: &State) -> Value {
 }
 
 /// Something to type with keys that stay the same, if a layer for typing changes.
-fn must_type(board: &Board, old: &State, new: &State) -> Result<Option<&'static str>> {
+pub fn must_type(board: &Board, old: &State, new: &State) -> Result<Option<&'static str>> {
     let pairs = old.layers.iter().zip(&new.layers).take(usize::from(board.typing_layers));
     let changed: Vec<u16> = pairs
         .flat_map(|(a, b)| a.iter().zip(b).filter(|(x, y)| x != y).map(|(x, _)| *x))
@@ -354,6 +354,37 @@ pub fn set(
     let _ = writeln!(out, "Reading everything first");
     let old = read(dev, board)?;
     let new = change.on(board, &old)?;
+    replace(dev, board, old, new, false, save, confirm, pause, out)
+}
+
+/// Everything from a backup, as a change like any other.
+pub fn set_from(
+    dev: &mut impl Link,
+    board: &Board,
+    file: &Value,
+    save: impl FnOnce(&Value) -> Result<()>,
+    confirm: impl FnOnce(&'static str) -> Result<bool>,
+    pause: impl Fn(Duration),
+    out: &mut impl Out,
+) -> Result<()> {
+    let _ = writeln!(out, "Reading everything first");
+    let old = read(dev, board)?;
+    let new = saved_like(board, file, &old).ok_or_else(unusable)?;
+    replace(dev, board, old, new, true, save, confirm, pause, out)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn replace(
+    dev: &mut impl Link,
+    board: &Board,
+    old: State,
+    new: State,
+    exact: bool,
+    save: impl FnOnce(&Value) -> Result<()>,
+    confirm: impl FnOnce(&'static str) -> Result<bool>,
+    pause: impl Fn(Duration),
+    out: &mut impl Out,
+) -> Result<()> {
     if new == old {
         let _ = writeln!(out, "Already set. Nothing was written.");
         return Ok(());
@@ -365,7 +396,7 @@ pub fn set(
     save(&record(board, &old))?;
     let _ = writeln!(out, "Writing");
     let mut kept = false;
-    let result = apply(dev, board, &old, &new, false, &pause).and_then(|now| {
+    let result = apply(dev, board, &old, &new, exact, &pause).and_then(|now| {
         let _ = writeln!(out, "Verified   nothing else changed");
         if let Some(phrase) = phrase
             && !matches!(confirm(phrase), Ok(true))
@@ -400,24 +431,7 @@ pub fn restore(
     out: &mut impl Out,
 ) -> Result<()> {
     let now = read(dev, board)?;
-    let bad = || Error::other("Not a usable backup of this keyboard");
-    let parse = || -> Option<State> {
-        let mut saved = now.clone();
-        saved.layers = serde_json::from_value(file["layers"].clone()).ok()?;
-        if let Ok(knob) = &mut saved.knob {
-            *knob = serde_json::from_value(file["knob"].clone()).ok()?;
-        }
-        if let Ok(light) = &mut saved.lighting {
-            let [effect, brightness, speed, hue, saturation] =
-                serde_json::from_value(file["lighting"].clone()).ok()?;
-            *light = Lighting { effect, brightness, speed, hue, saturation };
-        }
-        let size = usize::from(board.rows) * usize::from(board.cols);
-        // Also compares the keyboard, its firmware, and that nothing is extra.
-        (saved.layers.iter().all(|l| l.len() == size) && record(board, &saved) == *file)
-            .then_some(saved)
-    };
-    let saved = parse().ok_or_else(bad)?;
+    let saved = saved_like(board, file, &now).ok_or_else(unusable)?;
     assignments(board, &now, &saved)?;
     if saved == now {
         let _ = writeln!(out, "Already matches the saved settings. Nothing was written.");
@@ -428,6 +442,51 @@ pub fn restore(
         .map_err(|e| Error::other(format!("RESTORE NOT VERIFIED: {e}")))?;
     let _ = writeln!(out, "Restored   everything matches the backup");
     Ok(())
+}
+
+fn unusable() -> Error {
+    Error::other("Not a usable backup of this keyboard")
+}
+
+/// What an intact backup of this keyboard holds.
+pub(crate) fn saved(board: &Board, file: &Value) -> Option<State> {
+    let part = |name: &str| Some(&file[name]).filter(|part| !part.is_null()).cloned();
+    const UNKNOWN: &str = "It was not known then";
+    let lighting = match part("lighting") {
+        None => Err(UNKNOWN.into()),
+        Some(values) => {
+            let [effect, brightness, speed, hue, saturation] = serde_json::from_value(values).ok()?;
+            Ok(Lighting { effect, brightness, speed, hue, saturation })
+        }
+    };
+    let saved = State {
+        protocol: serde_json::from_value(file["protocol"].clone()).ok()?,
+        firmware: serde_json::from_value(file["firmware"].clone()).ok()?,
+        layers: serde_json::from_value(file["layers"].clone()).ok()?,
+        knob: match part("knob") {
+            None => Err(UNKNOWN.into()),
+            Some(knob) => Ok(serde_json::from_value(knob).ok()?),
+        },
+        lighting,
+    };
+    let size = usize::from(board.rows) * usize::from(board.cols);
+    // Also compares the keyboard, and that nothing is extra.
+    (saved.layers.iter().all(|l| l.len() == size) && record(board, &saved) == *file).then_some(saved)
+}
+
+/// The same, only if it is from this firmware and knows as much as `now`.
+fn saved_like(board: &Board, file: &Value, now: &State) -> Option<State> {
+    let mut saved = saved(board, file)?;
+    let same = (saved.protocol, saved.firmware) == (now.protocol, now.firmware)
+        && saved.knob.is_ok() == now.knob.is_ok()
+        && saved.lighting.is_ok() == now.lighting.is_ok();
+    if now.knob.is_err() {
+        saved.knob = now.knob.clone();
+    }
+    if now.lighting.is_err() {
+        saved.lighting = now.lighting.clone();
+    }
+    same.then_some(saved)
 }
 
 /// The first live use of each write. One step of speed, or of brightness on an old one,
@@ -659,6 +718,36 @@ mod tests {
         // The Fn layers and the knob cannot stop typing.
         let change = keys(&[(Spot::Key { layer: 2, row: 2, col: 0 }, 0), (Spot::Knob { layer: 0, clockwise: true }, 0)]);
         assert!(!run(&mut sim(), &change, false).2);
+    }
+
+    #[test]
+    fn a_backup_goes_back_like_a_change() {
+        let mut dev = sim();
+        let change = Change { effect: Some(1), brightness: Some(77), ..keys(&[(KEY, 0x29)]) };
+        let (result, saved, _) = run(&mut dev, &change, true);
+        result.unwrap();
+        let (file, changed) = (saved.unwrap(), read(&mut dev, &IF68).unwrap());
+        for answer in [false, true] {
+            let mut kept = None;
+            let keep = |v: &Value| {
+                kept = Some(v.clone());
+                Ok(())
+            };
+            let result = set_from(&mut dev, &IF68, &file, keep, |_| Ok(answer), |_| (), &mut vec![]);
+            assert_eq!((result.is_ok(), kept.unwrap()), (answer, record(&IF68, &changed)));
+            assert_eq!(read(&mut dev, &IF68).unwrap() == changed, !answer);
+        }
+        assert!(dev.same(&sim()) && dev.stored == dev.light);
+        // Already there, and then a file from other firmware or with an unknown knob.
+        let sent = dev.writes.len();
+        let mut from = |file: &Value| set_from(&mut dev, &IF68, file, |_| panic!(), |_| panic!(), |_| (), &mut vec![]);
+        from(&file).unwrap();
+        for (key, value) in [("firmware", json!(7)), ("knob", json!(null)), ("extra", json!(1))] {
+            let mut bad = file.clone();
+            bad[key] = value;
+            assert!(from(&bad).is_err(), "{key}");
+        }
+        assert_eq!(dev.writes.len(), sent);
     }
 
     #[test]

@@ -44,6 +44,26 @@ impl Register {
         [2..3, 1..6, 8..16, 1..2][self as usize].clone()
     }
 
+    /// One change per setting in it, for `describe`.
+    fn settings(self) -> &'static [Change] {
+        use Timer::*;
+        match self {
+            Self::Rate => &[Change::Rate(0)],
+            Self::Options => &[Change::Mac(false), Change::WasdSwap(false)],
+            Self::Sleep => &[Change::Sleep(Bluetooth, 1), Change::Sleep(Wireless, 1), Change::Sleep(BluetoothDeep, 1)],
+            Self::AutoOs => &[],
+        }
+    }
+
+    /// Whether this is kept only when the phrase is typed.
+    fn may_stop_typing(self, from: &Page, to: &Page) -> bool {
+        match self {
+            Self::Rate => from[2] != to[2],
+            Self::Options => from[5] != to[5] && to[5] == 1,
+            Self::Sleep | Self::AutoOs => false,
+        }
+    }
+
     /// Only a reply in the documented form, with every field understood.
     fn check(self, page: &Page) -> Result<()> {
         let mut plain: Page = packet(self.read())?[1..].try_into().unwrap();
@@ -149,11 +169,6 @@ impl Change {
         }
     }
 
-    /// Kept only when the phrase is typed.
-    fn may_stop_typing(self) -> bool {
-        matches!(self, Self::Rate(_) | Self::WasdSwap(true))
-    }
-
     fn apply(self, now: &Page) -> Result<Page> {
         let mut out = *now;
         match self {
@@ -217,6 +232,22 @@ impl Options {
     pub fn minutes(&self, timer: Timer) -> Option<u16> {
         let s = seconds(&self.0[Register::Sleep as usize], timer as usize);
         (s >= 60 && s % 60 == 0).then_some(s / 60)
+    }
+}
+
+/// A backup of one register.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Saved {
+    register: Register,
+    page: Page,
+}
+
+impl Saved {
+    /// What it would change, in words, now and after.
+    pub fn changes(&self, now: &Options) -> Vec<(String, String)> {
+        let now = &now.0[self.register as usize];
+        let pairs = self.register.settings().iter().map(|s| (s.describe(now), s.describe(&self.page)));
+        pairs.filter(|(a, b)| a != b).collect()
     }
 }
 
@@ -365,22 +396,78 @@ pub fn option_set(
 ) -> Result<()> {
     let (id, before) = preflight(dev)?;
     let register = change.register();
+    let wanted = change.apply(&before.registers[register as usize])?;
+    let describe = |page: &Page| change.describe(page);
+    replace(dev, &id, &before, register, wanted, describe, save, confirm, pause, out)
+}
+
+/// The settings from a backup, as a change like any other.
+pub fn option_set_from(
+    dev: &mut impl Port,
+    file: &Value,
+    save: impl FnOnce(&Value) -> Result<()>,
+    confirm: impl FnOnce(&'static str) -> Result<bool>,
+    pause: impl Fn(Duration),
+    out: &mut impl Write,
+) -> Result<()> {
+    let (id, before) = preflight(dev)?;
+    if file["identity"] != id {
+        return Err(Error::other("Not a usable settings backup: saved from a different model or firmware"));
+    }
+    let Saved { register, page } = saved_option(file)?;
+    let describe = |page: &Page| {
+        let all: Vec<_> = register.settings().iter().map(|s| s.describe(page)).collect();
+        all.join(", ")
+    };
+    replace(dev, &id, &before, register, page, describe, save, confirm, pause, out)
+}
+
+/// Accepts only an intact file from option_set.
+pub(crate) fn saved_option(file: &Value) -> Result<Saved> {
+    let bad = |why: &str| Error::other(format!("Not a usable settings backup: {why}"));
+    let mut registers = [[0; 64]; 4];
+    for register in REGISTERS {
+        let page = parse_page(&file["registers"][register.name()])?;
+        register.check(&page)?;
+        registers[register as usize] = page;
+    }
+    let setting = REGISTERS.into_iter().find(|r| r.name() == file["setting"]);
+    let register = setting.filter(|&r| r != Register::AutoOs).ok_or_else(|| bad("not for one setting"))?;
+    let state = State { registers, others: vec![] };
+    if *file != record(&file["identity"], register.name(), &state) {
+        return Err(bad("unexpected contents"));
+    }
+    Ok(Saved { register, page: registers[register as usize] })
+}
+
+#[allow(clippy::too_many_arguments)]
+fn replace(
+    dev: &mut impl Port,
+    id: &Value,
+    before: &State,
+    register: Register,
+    wanted: Page,
+    describe: impl Fn(&Page) -> String,
+    save: impl FnOnce(&Value) -> Result<()>,
+    confirm: impl FnOnce(&'static str) -> Result<bool>,
+    pause: impl Fn(Duration),
+    out: &mut impl Write,
+) -> Result<()> {
     let now = &before.registers[register as usize];
-    let _ = writeln!(out, "Current    {}", change.describe(now));
-    let wanted = change.apply(now)?;
+    let _ = writeln!(out, "Current    {}", describe(now));
     if wanted == *now {
         let _ = writeln!(out, "Already set. Nothing was written.");
         return Ok(());
     }
-    save(&record(&id, register.name(), &before))?;
+    save(&record(id, register.name(), before))?;
     let written = write_checked(dev, register, &before.with(register, wanted), &pause);
     if let Err(e) = written {
-        let undo = put_back(dev, register, &before, &pause);
+        let undo = put_back(dev, register, before, &pause);
         return Err(undone(&format!("Write not verified: {e}"), undo));
     }
-    let _ = writeln!(out, "Reports    {}", change.describe(&wanted));
-    if change.may_stop_typing() && !matches!(confirm(PHRASE), Ok(true)) {
-        let undo = put_back(dev, register, &before, &pause);
+    let _ = writeln!(out, "Reports    {}", describe(&wanted));
+    if register.may_stop_typing(now, &wanted) && !matches!(confirm(PHRASE), Ok(true)) {
+        let undo = put_back(dev, register, before, &pause);
         return Err(undone("The phrase was not confirmed", undo));
     }
     Ok(())
@@ -636,6 +723,50 @@ mod tests {
         (result, String::from_utf8(out).unwrap())
     }
 
+    fn may_stop(change: Change) -> bool {
+        matches!(change, Change::Rate(_) | Change::WasdSwap(true))
+    }
+
+    #[test]
+    fn a_backup_goes_back_like_a_change() {
+        let mut dev = sim();
+        let (result, saved) = set(&mut dev, Change::Rate(1), Some(true));
+        result.unwrap();
+        let (file, changed) = (saved.unwrap(), dev.registers.clone());
+        assert_eq!(
+            saved_option(&file).unwrap().changes(&Options(changed.clone().try_into().unwrap())),
+            [("Polling 4000 Hz".into(), "Polling 8000 Hz".into())]
+        );
+        // The phrase is asked for, and without it the newer value is back.
+        let from = |dev: &mut Sim, answer: bool| {
+            let mut kept = None;
+            let keep = |v: &Value| {
+                kept = Some(v.clone());
+                Ok(())
+            };
+            let result = option_set_from(dev, &file, keep, |_| Ok(answer), |_| (), &mut vec![]);
+            (result.map_err(|e| e.to_string()), kept)
+        };
+        let (result, kept) = from(&mut dev, false);
+        assert!(result.unwrap_err().contains("not confirmed. The old settings are back"));
+        assert!(kept.is_some() && dev.registers == changed);
+        let (result, kept) = from(&mut dev, true);
+        result.unwrap();
+        assert!(dev.registers == sim().registers);
+        // What it saved leads back again.
+        option_restore(&mut dev, &kept.unwrap(), |_| (), &mut vec![]).unwrap();
+        assert!(dev.registers == changed);
+        let sent = dev.writes.len();
+        let mut other = Sim { wrong_model: true, ..dev.clone() };
+        assert!(from(&mut other, true).0.is_err() && other.writes.len() == sent);
+        for (key, value) in [("setting", json!("all")), ("setting", json!("auto_os")), ("extra", json!(1))] {
+            let mut bad = file.clone();
+            bad[key] = value;
+            assert!(option_set_from(&mut dev, &bad, |_| panic!(), |_| panic!(), |_| (), &mut vec![]).is_err());
+        }
+        assert_eq!(dev.writes.len(), sent);
+    }
+
     #[test]
     fn frames_match_the_vendor_layout() {
         for (args, op, at, bytes) in [
@@ -650,7 +781,7 @@ mod tests {
             let mut dev = sim();
             let before = dev.registers.clone();
             let change = Change::parse(args[0], args[1]).unwrap();
-            let (result, saved) = set(&mut dev, change, change.may_stop_typing().then_some(true));
+            let (result, saved) = set(&mut dev, change, may_stop(change).then_some(true));
             result.unwrap();
             let frame = dev.writes[0];
             assert_eq!((dev.writes.len(), frame[0], &frame[at..at + bytes.len()]), (1, op, bytes));
