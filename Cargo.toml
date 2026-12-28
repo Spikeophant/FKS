@@ -3,7 +3,7 @@ name = "fks"
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
-repository = "https://github.com/Spikeophant/gk6xHELinux"
+repository = "https://github.com/Spikeophant/FKS"
 
 [[bin]]
 name = "fksctl"
