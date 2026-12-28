@@ -61,7 +61,9 @@ fn write_picture(
     }
     let wrong: Vec<_> = (0..5).filter(|&i| got[i] != expected[i]).collect();
     if !wrong.is_empty() {
-        return Err(Error::other(format!("unexpected content in slots {wrong:?}")));
+        return Err(Error::other(format!(
+            "unexpected content in slots {wrong:?}"
+        )));
     }
     Ok(())
 }
@@ -70,7 +72,13 @@ fn backup(id: &Value, rgb: &Page, restore: &Frame, pictures: &Pictures) -> Value
     let mut out = record("theme_original", id, rgb, restore);
     out["pictures"] = pictures
         .iter()
-        .map(|p| p.as_chunks::<64>().0.iter().map(|c| hex(c)).collect::<Vec<_>>())
+        .map(|p| {
+            p.as_chunks::<64>()
+                .0
+                .iter()
+                .map(|c| hex(c))
+                .collect::<Vec<_>>()
+        })
         .collect();
     out
 }
@@ -182,9 +190,8 @@ pub fn theme_restore(
     slot_frames(&picture)?;
     let before = stable_pictures(dev)?;
     if shows_slot(&now[1..8]) && now != rgb {
-        write_checked(dev, &frame, &rgb, &pause).map_err(|e| {
-            Error::other(format!("Lighting not verified, slot 4 not touched: {e}"))
-        })?;
+        write_checked(dev, &frame, &rgb, &pause)
+            .map_err(|e| Error::other(format!("Lighting not verified, slot 4 not touched: {e}")))?;
         let _ = writeln!(out, "Restored   previous lighting");
     } else {
         let _ = writeln!(out, "Lighting   left as it is");
@@ -202,9 +209,9 @@ pub fn theme_restore(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::snapshot::Header;
     use crate::live_debounce::DebounceFrame;
     use crate::live_switch::SwitchFrame;
+    use crate::snapshot::Header;
     use crate::theme::PictureFrame;
     use serde_json::json;
 
@@ -357,13 +364,23 @@ mod tests {
         let (_, _, picture) = saved_theme(&kept.unwrap(), &file["identity"]).unwrap();
         assert!(picture == theme());
         dev.log.clear();
-        theme_set_from(&mut dev, &file, |_| panic!("nothing to do"), |_| (), &mut vec![]).unwrap();
+        theme_set_from(
+            &mut dev,
+            &file,
+            |_| panic!("nothing to do"),
+            |_| (),
+            &mut vec![],
+        )
+        .unwrap();
         assert!(dev.log.is_empty());
         // Nothing is written if there is no backup.
         let _ = set(&mut dev, &[]);
         dev.log.clear();
         let full = |_: &Value| Err(Error::other("disk full"));
-        assert!(theme_set_from(&mut dev, &file, full, |_| (), &mut vec![]).is_err() && dev.log.is_empty());
+        assert!(
+            theme_set_from(&mut dev, &file, full, |_| (), &mut vec![]).is_err()
+                && dev.log.is_empty()
+        );
     }
 
     #[test]
@@ -535,7 +552,10 @@ mod tests {
             bad.push(file);
         }
         let mut extra = good.clone();
-        extra["pictures"][4].as_array_mut().unwrap().push(json!("00"));
+        extra["pictures"][4]
+            .as_array_mut()
+            .unwrap()
+            .push(json!("00"));
         bad.push(extra);
         let mut tail = good.clone();
         tail["pictures"][4][5] = json!(format!("{}01", "00".repeat(63)));

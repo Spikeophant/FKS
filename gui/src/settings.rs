@@ -24,11 +24,18 @@ pub fn read(dev: &mut impl Port) -> Settings {
 }
 
 fn problem<'a>(e: &str) -> Element<'a, Message> {
-    text(format!("This cannot be changed here: {e}")).size(14).color(ERROR).into()
+    text(format!("This cannot be changed here: {e}"))
+        .size(14)
+        .color(ERROR)
+        .into()
 }
 
 pub fn view<'a>(app: &App, now: &'a Settings) -> Element<'a, Message> {
-    let top = row![debounce(app.debounce, &now.debounce), switches(&now.switches)].spacing(16);
+    let top = row![
+        debounce(app.debounce, &now.debounce),
+        switches(&now.switches)
+    ]
+    .spacing(16);
     let options = match &now.options {
         Ok(now) => {
             let left = column![polling(app.option, now), layout(app.option, now)].spacing(16);
@@ -68,7 +75,10 @@ fn choices(
 }
 
 fn polling(draft: Option<Change>, now: &Options) -> Element<'static, Message> {
-    let rates = (0..=6).rev().map(|n| (format!("{} Hz", 8000 >> n), Change::Rate(n))).collect();
+    let rates = (0..=6)
+        .rev()
+        .map(|n| (format!("{} Hz", 8000 >> n), Change::Rate(n)))
+        .collect();
     card(column![
         heading("Polling rate"),
         hint("How often the keyboard reports over USB. A change asks you to type a phrase."),
@@ -78,12 +88,25 @@ fn polling(draft: Option<Change>, now: &Options) -> Element<'static, Message> {
 
 fn layout(draft: Option<Change>, now: &Options) -> Element<'static, Message> {
     let pair = |off: &str, on: &str, change: fn(bool) -> Change| {
-        vec![(off.to_owned(), change(false)), (on.to_owned(), change(true))]
+        vec![
+            (off.to_owned(), change(false)),
+            (on.to_owned(), change(true)),
+        ]
     };
     card(column![
         heading("Layout"),
-        choices("Fn map in use", pair("Windows", "Mac", Change::Mac), draft, now),
-        choices("Swap W A S D with the arrows", pair("No swap", "Swap", Change::WasdSwap), draft, now),
+        choices(
+            "Fn map in use",
+            pair("Windows", "Mac", Change::Mac),
+            draft,
+            now
+        ),
+        choices(
+            "Swap W A S D with the arrows",
+            pair("No swap", "Swap", Change::WasdSwap),
+            draft,
+            now
+        ),
     ])
 }
 
@@ -93,14 +116,21 @@ fn sleep(draft: Option<Change>, now: &Options) -> Element<'static, Message> {
         all.extend(now.minutes(timer));
         all.sort();
         all.dedup();
-        let values = all.into_iter().map(|n| (format!("{n} min"), Change::Sleep(timer, n))).collect();
+        let values = all
+            .into_iter()
+            .map(|n| (format!("{n} min"), Change::Sleep(timer, n)))
+            .collect();
         choices(name, values, draft, now)
     };
     card(column![
         heading("Sleep"),
         hint("Time without typing before the keyboard sleeps, for wireless use."),
         timer("Bluetooth", Timer::Bluetooth, &[1, 2, 5, 10, 20, 30]),
-        timer("Bluetooth deep sleep", Timer::BluetoothDeep, &[10, 30, 60, 120, 240]),
+        timer(
+            "Bluetooth deep sleep",
+            Timer::BluetoothDeep,
+            &[10, 30, 60, 120, 240]
+        ),
         timer("2.4 GHz", Timer::Wireless, &[1, 2, 5, 10, 20, 30]),
     ])
 }
@@ -115,10 +145,15 @@ fn debounce(draft: Option<u8>, now: &Result<u8, String>) -> Element<'_, Message>
         Err(e) => return card(out.push(problem(e))),
     };
     let picked = draft.unwrap_or(now);
-    let chips = (0..=MAX).map(|n| chip_button(n.to_string(), n == picked, Message::PickDebounce(n)));
+    let chips =
+        (0..=MAX).map(|n| chip_button(n.to_string(), n == picked, Message::PickDebounce(n)));
     let out = out.push(row(chips).spacing(6).wrap().vertical_spacing(6));
     card(if picked == now {
-        out.push(text(format!("The keyboard is set to {now}.")).size(13).color(MUTED))
+        out.push(
+            text(format!("The keyboard is set to {now}."))
+                .size(13)
+                .color(MUTED),
+        )
     } else {
         out.push(text(format!("{now}  →  {picked}")).size(14))
             .push(primary("Apply debounce", Message::ApplyDebounce))
@@ -150,6 +185,8 @@ fn switches(now: &Result<Switches, String>) -> Element<'_, Message> {
                 .spacing(8)
                 .align_y(Center),
             )
-            .push(hint("Mechanical asks you to type a phrase, and goes to magnetic if you cannot.")),
+            .push(hint(
+                "Mechanical asks you to type a phrase, and goes to magnetic if you cannot.",
+            )),
     )
 }

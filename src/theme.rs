@@ -150,7 +150,12 @@ pub fn slot_frames(picture: &Picture) -> Result<[PictureFrame; 7]> {
 
 /// Lighting flags that show the theme slot.
 pub fn show_args(brightness: Option<&str>) -> Vec<String> {
-    let mut args = vec!["--mode".into(), "picture".into(), "--option".into(), SLOT.to_string()];
+    let mut args = vec![
+        "--mode".into(),
+        "picture".into(),
+        "--option".into(),
+        SLOT.to_string(),
+    ];
     if let Some(level) = brightness {
         args.extend(["--brightness".into(), level.into()]);
     }
@@ -165,10 +170,7 @@ pub fn parse_slot(text: &str) -> Result<u8> {
 }
 
 pub fn preview(theme: &Theme, slot: u8, ansi: bool) -> String {
-    let mut out = format!(
-        "PREVIEW ONLY. Nothing is sent.\n\n{}\n",
-        theme.name
-    );
+    let mut out = format!("PREVIEW ONLY. Nothing is sent.\n\n{}\n", theme.name);
     let mut used: BTreeMap<Rgb, usize> = BTreeMap::new();
     for row in 0..ROWS {
         let cells: Vec<_> = (row..KEYS)

@@ -9,17 +9,37 @@ use crate::theme::Theme;
 const RUNS: &[(usize, &[u8])] = &[
     // Escape. 1 to Backspace.
     (0, &[0x29]),
-    (2, &[0x1e, 0x1f, 0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x2d, 0x2e, 0x2a]),
+    (
+        2,
+        &[
+            0x1e, 0x1f, 0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x2d, 0x2e, 0x2a,
+        ],
+    ),
     // Tab. Q to backslash.
     (22, &[0x2b]),
-    (24, &[0x14, 0x1a, 0x08, 0x15, 0x17, 0x1c, 0x18, 0x0c, 0x12, 0x13, 0x2f, 0x30, 0x31]),
+    (
+        24,
+        &[
+            0x14, 0x1a, 0x08, 0x15, 0x17, 0x1c, 0x18, 0x0c, 0x12, 0x13, 0x2f, 0x30, 0x31,
+        ],
+    ),
     // Caps Lock. A to quote. Enter.
     (44, &[0x39]),
-    (46, &[0x04, 0x16, 0x07, 0x09, 0x0a, 0x0b, 0x0d, 0x0e, 0x0f, 0x33, 0x34]),
+    (
+        46,
+        &[
+            0x04, 0x16, 0x07, 0x09, 0x0a, 0x0b, 0x0d, 0x0e, 0x0f, 0x33, 0x34,
+        ],
+    ),
     (58, &[0x28]),
     // Shift. Z to slash, right Shift, Up, Delete.
     (66, &[0xe1]),
-    (68, &[0x1d, 0x1b, 0x06, 0x19, 0x05, 0x11, 0x10, 0x36, 0x37, 0x38, 0xe5, 0x52, 0x4c]),
+    (
+        68,
+        &[
+            0x1d, 0x1b, 0x06, 0x19, 0x05, 0x11, 0x10, 0x36, 0x37, 0x38, 0xe5, 0x52, 0x4c,
+        ],
+    ),
     // Ctrl, Super, Alt. Space. Fn, right Ctrl, Left, Down, Right.
     (88, &[0xe0, 0xe3, 0xe2]),
     (94, &[0x2c]),
@@ -41,14 +61,24 @@ const NUMBERS: [u8; 64] = [
 
 /// Number and binding of every key, in reading order.
 pub fn numbered() -> impl Iterator<Item = (usize, u32)> {
-    NUMBERS.iter().zip(keys()).map(|(&number, (_, key))| (usize::from(number), key))
+    NUMBERS
+        .iter()
+        .zip(keys())
+        .map(|(&number, (_, key))| (usize::from(number), key))
 }
 
 /// Light and binding of every key, in reading order.
 pub fn keys() -> impl Iterator<Item = (usize, u32)> {
     RUNS.iter().flat_map(|&(first, usages)| {
         usages.iter().enumerate().map(move |(n, &usage)| {
-            (first + n, if usage == FN { 0x0a010000 } else { u32::from(usage) << 8 })
+            (
+                first + n,
+                if usage == FN {
+                    0x0a010000
+                } else {
+                    u32::from(usage) << 8
+                },
+            )
         })
     })
 }
@@ -75,8 +105,15 @@ pub fn rows() -> Vec<Vec<Key>> {
     let row = |widths: &&[u8]| {
         let key = |&width: &u8| {
             let (number, key) = keys.next().expect("as many as widths");
-            let slot = BASE.iter().position(|&other| other == key).expect("all are on the GK68");
-            Key { slot, number, width: f32::from(width) / 4.0 }
+            let slot = BASE
+                .iter()
+                .position(|&other| other == key)
+                .expect("all are on the GK68");
+            Key {
+                slot,
+                number,
+                width: f32::from(width) / 4.0,
+            }
         };
         widths.iter().map(key).collect()
     };
@@ -92,7 +129,9 @@ pub fn places() -> impl Iterator<Item = (usize, f32, f32)> {
             Some((middle / 4.0, row as f32 + 0.5))
         })
     });
-    keys().zip(middles).map(|((light, _), (x, y))| (light, x, y))
+    keys()
+        .zip(middles)
+        .map(|((light, _), (x, y))| (light, x, y))
 }
 
 /// A theme for the GK68 on the keys that are here too, which is all of them.
@@ -100,7 +139,9 @@ pub fn themed(theme: &Theme) -> Picture {
     let mut out = DARK;
     for (light, key) in keys() {
         let slot = BASE.iter().position(|&other| other == key);
-        out[light] = slot.and_then(|slot| theme.color(slot)).map_or([0; 3], for_leds);
+        out[light] = slot
+            .and_then(|slot| theme.color(slot))
+            .map_or([0; 3], for_leds);
     }
     out
 }
@@ -125,11 +166,19 @@ mod tests {
         assert!(WIDTHS.iter().all(|row| row.iter().sum::<u8>() == 60));
         let all: Vec<_> = places().collect();
         assert_eq!(all.len(), 64);
-        let place = |light| all.iter().find(|p| p.0 == light).map(|p| (p.1, p.2)).unwrap();
+        let place = |light| {
+            all.iter()
+                .find(|p| p.0 == light)
+                .map(|p| (p.1, p.2))
+                .unwrap()
+        };
         assert_eq!((place(0), place(14)), ((0.5, 0.5), (14.0, 0.5)));
         // Q, Enter, Z, Space, Right.
         assert_eq!((place(24), place(58)), ((2.0, 1.5), (13.875, 2.5)));
-        assert_eq!((place(68), place(94), place(102)), ((2.5, 3.5), (6.875, 4.5), (14.5, 4.5)));
+        assert_eq!(
+            (place(68), place(94), place(102)),
+            ((2.5, 3.5), (6.875, 4.5), (14.5, 4.5))
+        );
     }
 
     #[test]
@@ -138,7 +187,10 @@ mod tests {
         let number = |usage: u32| all.iter().find(|k| k.1 == usage << 8).unwrap().0;
         // Seen without the shift: 1, Q, A, J. With it: K, L, Enter, Space, Right.
         assert_eq!([0x1e, 0x14, 0x04, 0x0d].map(number), [36, 26, 10, 19]);
-        assert_eq!([0x0e, 0x0f, 0x28, 0x2c, 0x4f].map(number), [20, 21, 46, 50, 84]);
+        assert_eq!(
+            [0x0e, 0x0f, 0x28, 0x2c, 0x4f].map(number),
+            [20, 21, 46, 50, 84]
+        );
         all.sort();
         all.dedup_by_key(|k| k.0);
         assert_eq!(all.len(), 64);

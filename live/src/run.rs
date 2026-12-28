@@ -35,7 +35,11 @@ impl Kind {
 pub enum Job {
     /// Clock, load and the newest message, in place of the GIFs.
     Page,
-    Lights { theme: Box<Theme>, keys: Option<Layer>, music: bool },
+    Lights {
+        theme: Box<Theme>,
+        keys: Option<Layer>,
+        music: bool,
+    },
     /// Green while a message is unread.
     Alerts,
 }
@@ -85,7 +89,9 @@ fn claim(take: fn() -> Result<File>, stop: &AtomicBool, tell: Tell) -> Option<Fi
 pub(crate) fn run(job: Job, messages: Receiver<Event>, stop: &AtomicBool, tell: Tell) {
     match job {
         Job::Page => page(messages, stop, tell),
-        Job::Lights { theme, keys, music } => light(&theme, keys.as_ref(), music, messages, stop, tell),
+        Job::Lights { theme, keys, music } => {
+            light(&theme, keys.as_ref(), music, messages, stop, tell)
+        }
         Job::Alerts => alerts(messages, stop, tell),
     }
 }
@@ -122,11 +128,21 @@ fn page(messages: Receiver<Event>, stop: &AtomicBool, tell: Tell) {
     }
 }
 
-fn light(theme: &Theme, keys: Option<&Layer>, music: bool, messages: Receiver<Event>, stop: &AtomicBool, tell: Tell) {
+fn light(
+    theme: &Theme,
+    keys: Option<&Layer>,
+    music: bool,
+    messages: Receiver<Event>,
+    stop: &AtomicBool,
+    tell: Tell,
+) {
     let Some(_only) = claim(gk68::claim_lights, stop, tell) else {
         return;
     };
-    let keys = match keys.map(|layer| Change::of(layer).map(Change::live)).transpose() {
+    let keys = match keys
+        .map(|layer| Change::of(layer).map(Change::live))
+        .transpose()
+    {
         Ok(keys) => keys.unwrap_or_else(LiveKeys::default),
         // It would be the same the next time.
         Err(e) => {
@@ -155,7 +171,13 @@ fn light(theme: &Theme, keys: Option<&Layer>, music: bool, messages: Receiver<Ev
             next
         })
     };
-    let trouble = |e: String| tell(if semitek::attached() { Status::Trouble(e) } else { Status::Away });
+    let trouble = |e: String| {
+        tell(if semitek::attached() {
+            Status::Trouble(e)
+        } else {
+            Status::Away
+        })
+    };
     lights::run(connect, &over, std::thread::sleep, trouble);
 }
 

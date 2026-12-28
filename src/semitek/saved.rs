@@ -41,7 +41,11 @@ fn blocks(picture: &Picture) -> Vec<Block> {
         .map(|(n, part)| {
             let mut data = [0; CHUNK];
             data[..part.len()].copy_from_slice(part);
-            Block { offset: (n * CHUNK) as u16, size: part.len() as u8, data }
+            Block {
+                offset: (n * CHUNK) as u16,
+                size: part.len() as u8,
+                data,
+            }
         })
         .collect()
 }
@@ -51,7 +55,9 @@ fn store(dev: &mut impl Port, picture: &Picture, out: &mut impl Out) -> Result<(
     let erased = dev.write(Write::EraseLighting)?;
     writeln!(out, "Erased the lighting of layer 3: {}", hex(&erased[..8]))?;
     if erased[1] != 0 {
-        return Err(Error::other("The keyboard did not erase the lighting of layer 3"));
+        return Err(Error::other(
+            "The keyboard did not erase the lighting of layer 3",
+        ));
     }
     let all = blocks(picture);
     for (n, &block) in all.iter().enumerate() {
@@ -60,16 +66,27 @@ fn store(dev: &mut impl Port, picture: &Picture, out: &mut impl Out) -> Result<(
         if page[1] != 1 {
             return Err(Error::other(format!(
                 "Block {} of {} was not stored: {}. The lighting of layer 3 is incomplete, run this again",
-                n + 1, all.len(), hex(&page[..8])
+                n + 1,
+                all.len(),
+                hex(&page[..8])
             )));
         }
     }
-    writeln!(out, "Stored and checked by the keyboard: {} blocks", all.len())?;
+    writeln!(
+        out,
+        "Stored and checked by the keyboard: {} blocks",
+        all.len()
+    )?;
     Ok(())
 }
 
 /// Replaces the lighting of layer 3, shows it for 15 s and goes back to the base layer.
-pub fn save(dev: &mut impl Port, picture: &Picture, pause: impl Fn(Duration), out: &mut impl Out) -> Result<()> {
+pub fn save(
+    dev: &mut impl Port,
+    picture: &Picture,
+    pause: impl Fn(Duration),
+    out: &mut impl Out,
+) -> Result<()> {
     known(dev)?;
     writeln!(out, "Hands off the keyboard for about 20 seconds")?;
     pause(Duration::from_secs(3));
@@ -84,8 +101,8 @@ pub fn save(dev: &mut impl Port, picture: &Picture, pause: impl Fn(Duration), ou
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use super::super::light::DARK;
+    use super::*;
 
     #[test]
     fn the_stored_format() {
@@ -93,13 +110,21 @@ mod tests {
         picture[131] = [1, 2, 3];
         let blocks = blocks(&picture);
         assert_eq!(blocks.len(), 19);
-        let all: Vec<u8> = blocks.iter().flat_map(|b| b.data[..usize::from(b.size)].to_vec()).collect();
+        let all: Vec<u8> = blocks
+            .iter()
+            .flat_map(|b| b.data[..usize::from(b.size)].to_vec())
+            .collect();
         assert_eq!(all.len(), 512 + 4 + 528);
         for slot in all[..512].chunks(16) {
             assert_eq!(slot, [0, 2, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
         }
         assert_eq!(all[512..520], [0, 1, 0x10, 2, 0, 0, 0, 255]);
         assert_eq!(all[all.len() - 4..], [1, 2, 3, 255]);
-        assert!(blocks.iter().enumerate().all(|(n, b)| usize::from(b.offset) == n * 56));
+        assert!(
+            blocks
+                .iter()
+                .enumerate()
+                .all(|(n, b)| usize::from(b.offset) == n * 56)
+        );
     }
 }

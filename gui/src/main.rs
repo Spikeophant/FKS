@@ -12,22 +12,27 @@ mod settings;
 mod via;
 mod writer;
 
+use background::Outside;
 use gk68::decode::{binding, position};
 use gk68::keymap::{FN_MAC, FN_WIN, actions, command, fn_actions, fn_command, is_target, phrase};
 use gk68::layout::{BASE, MAC, WIN};
 use gk68::live::read_lights;
-use gk68::rgb::{Lights, Paint};
-use gk68::theme::Theme as KeyTheme;
 use gk68::live_keymap::{Keys, STUCK, read_keys};
 use gk68::live_options::Change;
 use gk68::live_switch::{RESET_FAILED, Switches, same_typed};
-use iced::widget::{button, column, combo_box, container, responsive, row, scrollable, space, text, text_input};
-use iced::{Background, Border, Center, Color, Element, Fill, Size, Task, Theme, border, clipboard, theme, window};
-use std::collections::BTreeMap;
-use std::sync::mpsc::{Sender, channel};
-use background::Outside;
+use gk68::rgb::{Lights, Paint};
+use gk68::theme::Theme as KeyTheme;
+use iced::widget::{
+    button, column, combo_box, container, responsive, row, scrollable, space, text, text_input,
+};
+use iced::{
+    Background, Border, Center, Color, Element, Fill, Size, Task, Theme, border, clipboard, theme,
+    window,
+};
 use lighting::{Draft, Pick};
 use settings::Settings;
+use std::collections::BTreeMap;
+use std::sync::mpsc::{Sender, channel};
 use writer::{Backup, Event, Kind, Order};
 
 // CyberPastel, desktop surfaces.
@@ -55,7 +60,12 @@ enum Keyboard {
 }
 
 impl Keyboard {
-    const ALL: [Keyboard; 4] = [Keyboard::Gk68, Keyboard::If68, Keyboard::Gk64, Keyboard::Ut472];
+    const ALL: [Keyboard; 4] = [
+        Keyboard::Gk68,
+        Keyboard::If68,
+        Keyboard::Gk64,
+        Keyboard::Ut472,
+    ];
 
     fn name(self) -> &'static str {
         match self {
@@ -93,7 +103,12 @@ fn watch() -> impl iced::futures::Stream<Item = Message> {
     std::thread::spawn(move || {
         let look = || {
             let plugged = plugged();
-            (access::locked(&plugged), access::untested(&plugged), plugged, gk68::report::boards())
+            (
+                access::locked(&plugged),
+                access::untested(&plugged),
+                plugged,
+                gk68::report::boards(),
+            )
         };
         let mut last = look();
         loop {
@@ -102,13 +117,25 @@ fn watch() -> impl iced::futures::Stream<Item = Message> {
             let steady = now == last;
             last = now;
             let (locked, untested, now, boards) = last.clone();
-            if steady && events.unbounded_send(Message::Access(access::Edit::Locked(locked))).is_err() {
+            if steady
+                && events
+                    .unbounded_send(Message::Access(access::Edit::Locked(locked)))
+                    .is_err()
+            {
                 break;
             }
-            if steady && events.unbounded_send(Message::Access(access::Edit::Untested(untested))).is_err() {
+            if steady
+                && events
+                    .unbounded_send(Message::Access(access::Edit::Untested(untested)))
+                    .is_err()
+            {
                 break;
             }
-            if steady && events.unbounded_send(Message::Report(report::Edit::Seen(boards))).is_err() {
+            if steady
+                && events
+                    .unbounded_send(Message::Report(report::Edit::Seen(boards)))
+                    .is_err()
+            {
                 break;
             }
             if steady && events.unbounded_send(Message::Seen(now)).is_err() {
@@ -314,7 +341,11 @@ enum Message {
 
 /// There once the user was told that closing keeps the app running.
 fn explained_file(tray: bool) -> std::io::Result<std::path::PathBuf> {
-    Ok(gk68::state_dir()?.join(if tray { "tray-explained" } else { "no-tray-explained" }))
+    Ok(gk68::state_dir()?.join(if tray {
+        "tray-explained"
+    } else {
+        "no-tray-explained"
+    }))
 }
 
 fn read_board() -> Result<Board, String> {
@@ -322,7 +353,11 @@ fn read_board() -> Result<Board, String> {
         let mut dev = gk68::Device::open(&gk68::discover()?)?;
         let keys = read_keys(&mut dev)?;
         let lights = read_lights(&mut dev).map_err(|e| e.to_string());
-        Ok(Board { keys, lights, settings: settings::read(&mut dev) })
+        Ok(Board {
+            keys,
+            lights,
+            settings: settings::read(&mut dev),
+        })
     };
     read().map_err(|e: std::io::Error| e.to_string())
 }
@@ -376,7 +411,8 @@ impl App {
         app.gk64_edits = gk64::Edits::new(dir.map(|dir| dir.join("layers")).as_deref());
         app.plugged = plugged();
         app.keyboard = app.plugged.first().copied().unwrap_or(app.keyboard);
-        app.explained = [false, true].map(|tray| explained_file(tray).is_ok_and(|file| file.exists()));
+        app.explained =
+            [false, true].map(|tray| explained_file(tray).is_ok_and(|file| file.exists()));
         app.live = live::Live::load();
         app.locked = access::locked(&app.plugged);
         app.untested = access::untested(&app.plugged);
@@ -405,7 +441,8 @@ impl App {
             {
                 job.leaving = None;
             }
-            let look = window::request_user_attention(id, Some(window::UserAttention::Informational));
+            let look =
+                window::request_user_attention(id, Some(window::UserAttention::Informational));
             return Task::batch([window::minimize(id, false), window::gain_focus(id), look]);
         }
         let open = self.open_window();
@@ -520,7 +557,9 @@ impl App {
         let Some(job) = self.job.take() else {
             return Task::none();
         };
-        let stuck = result.as_ref().is_err_and(|e| e.contains(STUCK) || e.contains(RESET_FAILED));
+        let stuck = result
+            .as_ref()
+            .is_err_and(|e| e.contains(STUCK) || e.contains(RESET_FAILED));
         let failed = result.is_err();
         // These undo themselves. No backup means nothing was written.
         let undone = failed && matches!(
@@ -548,13 +587,17 @@ impl App {
             Kind::Profile => "Done. The keyboard is on the new profile.",
             Kind::Theme => "Done. The theme is on the keyboard and verified.",
         }));
-        if job.restoring && !failed
+        if job.restoring
+            && !failed
             && let Some(n) = self.last_backup()
         {
             self.undo.remove(n);
         }
         if let Some(path) = job.saved.filter(|_| left_changed) {
-            self.undo.push(Backup { kind: job.kind, path });
+            self.undo.push(Backup {
+                kind: job.kind,
+                path,
+            });
         }
         // Stay open for anything that still needs attention.
         let attention = failed && (left_changed || job.restoring || stuck);
@@ -602,7 +645,9 @@ impl App {
             return Task::none();
         }
         // A verified switch changed no keys, and the board has all four profiles.
-        if let (Some(profile), false, Status::Ready(board)) = (job.profile, failed, &mut self.status) {
+        if let (Some(profile), false, Status::Ready(board)) =
+            (job.profile, failed, &mut self.status)
+        {
             board.keys.profile = profile;
             self.selected = None;
             return Task::none();
@@ -653,7 +698,9 @@ impl App {
             return self.outside(event);
         }
         // Without a window the keyboards are left to other programs.
-        if matches!(message, Message::Nothing) || (matches!(message, Message::Seen(_)) && self.window.is_none()) {
+        if matches!(message, Message::Nothing)
+            || (matches!(message, Message::Seen(_)) && self.window.is_none())
+        {
             return Task::none();
         }
         if let (Message::Seen(list), false) = (&message, self.reading())
@@ -686,7 +733,10 @@ impl App {
                     self.keyboard = keyboard;
                     self.outcome = None;
                 }
-                if let Some(board) = keyboard.via().filter(|_| self.via_edits.keyboard != keyboard) {
+                if let Some(board) = keyboard
+                    .via()
+                    .filter(|_| self.via_edits.keyboard != keyboard)
+                {
                     // Plans are only for the keyboard they were made on.
                     self.via_edits = via::Edits::new(keyboard, board);
                     (self.layer, self.place) = (0, None);
@@ -784,7 +834,10 @@ impl App {
                 }
             }
             Message::Pick(pick) => {
-                if let Status::Ready(Board { lights: Ok(now), .. }) = &self.status {
+                if let Status::Ready(Board {
+                    lights: Ok(now), ..
+                }) = &self.status
+                {
                     self.draft.pick(pick, now);
                 }
             }
@@ -911,7 +964,12 @@ impl App {
                     return self.follow_live();
                 }
             }
-            Message::Outside(_) | Message::LiveNews(_) | Message::Access(_) | Message::Report(_) | Message::Accept | Message::Nothing => unreachable!("handled above"),
+            Message::Outside(_)
+            | Message::LiveNews(_)
+            | Message::Access(_)
+            | Message::Report(_)
+            | Message::Accept
+            | Message::Nothing => unreachable!("handled above"),
         }
         Task::none()
     }
@@ -944,7 +1002,9 @@ impl App {
 
     /// The newest backup of the keyboard on display.
     fn last_backup(&self) -> Option<usize> {
-        self.undo.iter().rposition(|backup| backup.kind.keyboard() == self.keyboard)
+        self.undo
+            .iter()
+            .rposition(|backup| backup.kind.keyboard() == self.keyboard)
     }
 
     /// Stays with the one on display while it is there.
@@ -963,20 +1023,22 @@ impl App {
 
     /// Whether the keyboard on display is being read.
     fn reading(&self) -> bool {
-        !self.plugged.is_empty() && match self.keyboard {
-            Keyboard::Gk68 => matches!(self.status, Status::Reading),
-            Keyboard::If68 | Keyboard::Ut472 => matches!(self.via, via::Status::Reading),
-            Keyboard::Gk64 => matches!(self.gk64, gk64::Status::Reading),
-        }
+        !self.plugged.is_empty()
+            && match self.keyboard {
+                Keyboard::Gk68 => matches!(self.status, Status::Reading),
+                Keyboard::If68 | Keyboard::Ut472 => matches!(self.via, via::Status::Reading),
+                Keyboard::Gk64 => matches!(self.gk64, gk64::Status::Reading),
+            }
     }
 
     /// Whether the keyboard on display was read.
     fn is_ready(&self) -> bool {
-        !self.plugged.is_empty() && match self.keyboard {
-            Keyboard::Gk68 => matches!(self.status, Status::Ready(_)),
-            Keyboard::If68 | Keyboard::Ut472 => matches!(self.via, via::Status::Ready(_)),
-            Keyboard::Gk64 => matches!(self.gk64, gk64::Status::Ready(_)),
-        }
+        !self.plugged.is_empty()
+            && match self.keyboard {
+                Keyboard::Gk68 => matches!(self.status, Status::Ready(_)),
+                Keyboard::If68 | Keyboard::Ut472 => matches!(self.via, via::Status::Ready(_)),
+                Keyboard::Gk64 => matches!(self.gk64, gk64::Status::Ready(_)),
+            }
     }
 
     /// The active one, or 0 while it is not known.
@@ -997,7 +1059,10 @@ impl App {
     }
 
     fn changes(&self) -> Vec<(usize, u32)> {
-        self.planned().iter().map(|(&i, &value)| (i, value)).collect()
+        self.planned()
+            .iter()
+            .map(|(&i, &value)| (i, value))
+            .collect()
     }
 
     /// What Apply sends.
@@ -1036,37 +1101,54 @@ impl App {
             _ if self.keyboard == Keyboard::Gk64 => (SUCCESS, "Connected"),
             _ => (SUCCESS, "Connected, showing what the board holds"),
         };
-        let name = self.plugged.first().map(|keyboard| text(keyboard.name()).size(20).color(LILAC));
+        let name = self
+            .plugged
+            .first()
+            .map(|keyboard| text(keyboard.name()).size(20).color(LILAC));
         let header = row![]
-        .push(name)
-        .extend([
-            text("●").size(14).color(dot).into(),
-            text(state).size(14).color(MUTED).into(),
-            space::horizontal().into(),
-            plain(self.live.label(), self.job.is_none().then_some(Message::Live(live::Edit::Open))),
-            plain(
-                self.backups.label(),
-                (self.backups.open || self.is_ready())
-                    .then_some(Message::Backups(backups::Edit::Open))
-                    .filter(|_| self.job.is_none()),
-            ),
-            plain("Read again", (!reading && self.job.is_none()).then_some(Message::Read)),
-        ])
-        // Otherwise closing the window does that.
-        .push(self.stays().then(|| plain("Quit", self.job.is_none().then_some(Message::Quit))))
-        .spacing(10)
-        .align_y(Center);
+            .push(name)
+            .extend([
+                text("●").size(14).color(dot).into(),
+                text(state).size(14).color(MUTED).into(),
+                space::horizontal().into(),
+                plain(
+                    self.live.label(),
+                    self.job
+                        .is_none()
+                        .then_some(Message::Live(live::Edit::Open)),
+                ),
+                plain(
+                    self.backups.label(),
+                    (self.backups.open || self.is_ready())
+                        .then_some(Message::Backups(backups::Edit::Open))
+                        .filter(|_| self.job.is_none()),
+                ),
+                plain(
+                    "Read again",
+                    (!reading && self.job.is_none()).then_some(Message::Read),
+                ),
+            ])
+            // Otherwise closing the window does that.
+            .push(
+                self.stays()
+                    .then(|| plain("Quit", self.job.is_none().then_some(Message::Quit))),
+            )
+            .spacing(10)
+            .align_y(Center);
         let body = match &self.status {
             _ if let Some(job) = &self.job => writing(job),
             _ if self.report.open => report::view(self),
             _ if self.is_locked() => access::view(self),
             _ if self.live.open => live::view(self),
-            _ if self.plugged.is_empty() => {
-                note("Plug in a GK68, IF68, GK64 or UT47.2 by USB. It shows up here by itself.", MUTED)
-            }
+            _ if self.plugged.is_empty() => note(
+                "Plug in a GK68, IF68, GK64 or UT47.2 by USB. It shows up here by itself.",
+                MUTED,
+            ),
             _ if self.backups.open && self.is_ready() => backups::view(self),
             _ if self.keyboard.via().is_some() => responsive(|room| via::view(self, room)).into(),
-            _ if self.keyboard == Keyboard::Gk64 => responsive(|room| gk64::view(self, room)).into(),
+            _ if self.keyboard == Keyboard::Gk64 => {
+                responsive(|room| gk64::view(self, room)).into()
+            }
             Status::Reading => note("This takes a few seconds. Nothing is written.", MUTED),
             Status::Failed(e) => note(
                 format!("{e}\n\nPlug the keyboard in by USB, close qmk.top, then read again."),
@@ -1092,14 +1174,25 @@ impl App {
             page = page.push(card(column![
                 heading(title),
                 text(words).size(14),
-                row![plain("Close window", Some(Message::Understood)), plain("Quit instead", Some(Message::Quit))].spacing(10),
+                row![
+                    plain("Close window", Some(Message::Understood)),
+                    plain("Quit instead", Some(Message::Quit))
+                ]
+                .spacing(10),
             ]));
         }
         if let [shown, others @ ..] = &self.plugged[..]
             && !others.is_empty()
         {
-            let others = others.iter().map(|other| other.name()).collect::<Vec<_>>().join(" and ");
-            let words = format!("Also plugged in: {others}. To use another one, unplug the {}.", shown.name());
+            let others = others
+                .iter()
+                .map(|other| other.name())
+                .collect::<Vec<_>>()
+                .join(" and ");
+            let words = format!(
+                "Also plugged in: {others}. To use another one, unplug the {}.",
+                shown.name()
+            );
             page = page.push(text(words).size(13).color(MUTED));
         }
         if self.untested.contains(&self.keyboard) && !self.plugged.is_empty() && !self.report.open {
@@ -1113,14 +1206,23 @@ impl App {
         if let (Some(result), None) = (&self.outcome, &self.job) {
             page = page.push(self.result(result, reading));
         }
-        let page = container(page.push(body)).padding(24).width(Fill).height(Fill);
+        let page = container(page.push(body))
+            .padding(24)
+            .width(Fill)
+            .height(Fill);
         // Writing and the explanation of closing go first.
-        let guide = live::guide(self).filter(|_| self.job.is_none() && !self.explaining && !self.is_locked() && !self.report.open);
+        let guide = live::guide(self).filter(|_| {
+            self.job.is_none() && !self.explaining && !self.is_locked() && !self.report.open
+        });
         let question = access::question(self).filter(|_| self.job.is_none() && !self.explaining);
         iced::widget::stack![page].push(guide).push(question).into()
     }
 
-    fn result<'a>(&'a self, result: &'a Result<&str, String>, reading: bool) -> Element<'a, Message> {
+    fn result<'a>(
+        &'a self,
+        result: &'a Result<&str, String>,
+        reading: bool,
+    ) -> Element<'a, Message> {
         let (color, words) = match result {
             Ok(words) => (SUCCESS, *words),
             Err(e) => (ERROR, e.as_str()),
@@ -1140,8 +1242,13 @@ impl App {
             };
             out = out.push(
                 row![
-                    plain("Undo last change", (!reading && !self.plugged.is_empty()).then_some(Message::Undo)),
-                    text(format!("Old {what} saved in {path}")).size(12).color(MUTED),
+                    plain(
+                        "Undo last change",
+                        (!reading && !self.plugged.is_empty()).then_some(Message::Undo)
+                    ),
+                    text(format!("Old {what} saved in {path}"))
+                        .size(12)
+                        .color(MUTED),
                 ]
                 .spacing(12)
                 .align_y(Center),
@@ -1150,7 +1257,15 @@ impl App {
         card(out)
     }
 
-    fn board<'a>(&'a self, Board { keys, lights, settings }: &'a Board, room: Size) -> Element<'a, Message> {
+    fn board<'a>(
+        &'a self,
+        Board {
+            keys,
+            lights,
+            settings,
+        }: &'a Board,
+        room: Size,
+    ) -> Element<'a, Message> {
         let tab = |label, view| {
             let on = self.view == view;
             let color = if on { TEXT } else { MUTED };
@@ -1189,7 +1304,10 @@ impl App {
         let page = if self.view == View::Lighting {
             let (effect, now) = match lights {
                 Ok(now) => (lighting::effect(self, now), Some(now)),
-                Err(e) => (note(format!("The lighting cannot be changed here: {e}"), ERROR), None),
+                Err(e) => (
+                    note(format!("The lighting cannot be changed here: {e}"), ERROR),
+                    None,
+                ),
             };
             let themes = column![lighting::theme_list(self, now)]
                 .push(now.map(|_| lighting::paint_card(self.asked_paint)))
@@ -1208,7 +1326,11 @@ impl App {
     /// Switches at once. Undo and the profile buttons both lead back.
     fn profiles(&self) -> Element<'_, Message> {
         let chips = (0..4).map(|n| {
-            chip_button(format!("Profile {}", n + 1), n == self.profile(), Message::SetProfile(n))
+            chip_button(
+                format!("Profile {}", n + 1),
+                n == self.profile(),
+                Message::SetProfile(n),
+            )
         });
         row![
             row(chips).spacing(6),
@@ -1234,7 +1356,11 @@ impl App {
         let label = board::short(&binding(map[cap.slot]));
         let color = self.picked_theme().and_then(|theme| theme.color(cap.slot));
         let ink = color.map_or(MUTED, lighting::screen);
-        let (edge, width) = if color.is_some() { (ink, 1.5) } else { (EDGE, 1.0) };
+        let (edge, width) = if color.is_some() {
+            (ink, 1.5)
+        } else {
+            (EDGE, 1.0)
+        };
         let round = position(cap.slot).starts_with("Knob");
         container(text(label).size(board::letters(scale)).color(ink))
             .center_x(cap.width * scale)
@@ -1242,14 +1368,24 @@ impl App {
             .style(move |_| {
                 let radius = if round { board::KEY * scale / 2.0 } else { 7.0 };
                 container::Style {
-                    border: Border { color: edge, width, radius: border::radius(radius) },
+                    border: Border {
+                        color: edge,
+                        width,
+                        radius: border::radius(radius),
+                    },
                     ..panel(PANEL)
                 }
             })
             .into()
     }
 
-    fn cap<'a>(&self, cap: board::Cap, map: &[u32], default: &[u32; 128], scale: f32) -> Element<'a, Message> {
+    fn cap<'a>(
+        &self,
+        cap: board::Cap,
+        map: &[u32],
+        default: &[u32; 128],
+        scale: f32,
+    ) -> Element<'a, Message> {
         let i = cap.slot;
         let main = self.view == View::Main;
         let plan = self.planned().get(&i);
@@ -1268,28 +1404,41 @@ impl App {
         };
         let ink = if idle || !is_target(i) { MUTED } else { TEXT };
         let round = position(i).starts_with("Knob");
-        button(text(board::short(&label)).size(board::letters(scale)).color(ink).center().width(Fill).height(Fill))
-            .padding(1)
-            .width(cap.width * scale)
-            .height(board::KEY * scale)
-            .style(move |_, status| {
-                let hover = matches!(status, button::Status::Hovered);
-                let mut style = face(if hover { EDGE } else { PANEL }, edge.0, edge.1, ink);
-                if round {
-                    style.border.radius = border::radius(board::KEY * scale / 2.0);
-                }
-                style
-            })
-            .on_press(Message::Select(i))
-            .into()
+        button(
+            text(board::short(&label))
+                .size(board::letters(scale))
+                .color(ink)
+                .center()
+                .width(Fill)
+                .height(Fill),
+        )
+        .padding(1)
+        .width(cap.width * scale)
+        .height(board::KEY * scale)
+        .style(move |_, status| {
+            let hover = matches!(status, button::Status::Hovered);
+            let mut style = face(if hover { EDGE } else { PANEL }, edge.0, edge.1, ink);
+            if round {
+                style.border.radius = border::radius(board::KEY * scale / 2.0);
+            }
+            style
+        })
+        .on_press(Message::Select(i))
+        .into()
     }
 
     fn editor<'a>(&'a self, map: &[u32], default: &[u32; 128]) -> Element<'a, Message> {
         let Some(i) = self.selected else {
-            return card(column![heading("Key"), hint("Click a key to see or change it.")]);
+            return card(column![
+                heading("Key"),
+                hint("Click a key to see or change it.")
+            ]);
         };
         let line = |name, value: String| {
-            row![text(name).size(14).color(MUTED).width(80), text(value).size(14)]
+            row![
+                text(name).size(14).color(MUTED).width(80),
+                text(value).size(14)
+            ]
         };
         let mut out = column![
             heading(self.key_name(i)),
@@ -1300,15 +1449,27 @@ impl App {
         if !is_target(i) {
             out = out.push(hint("Protected, so you can always fix the keyboard."));
         } else {
-            let choices = if self.view == View::Main { &self.choices } else { &self.fn_choices };
+            let choices = if self.view == View::Main {
+                &self.choices
+            } else {
+                &self.fn_choices
+            };
             let current = self.planned().get(&i).copied().unwrap_or(map[i]);
             out = out.push(
-                combo_box(choices, "Search for an action", Some(&Choice(current)), Message::Assign)
-                    .size(14.0)
-                    .width(Fill),
+                combo_box(
+                    choices,
+                    "Search for an action",
+                    Some(&Choice(current)),
+                    Message::Assign,
+                )
+                .size(14.0)
+                .width(Fill),
             );
             if current != default[i] {
-                out = out.push(plain("Back to factory", Some(Message::Assign(Choice(default[i])))));
+                out = out.push(plain(
+                    "Back to factory",
+                    Some(Message::Assign(Choice(default[i]))),
+                ));
             }
         }
         card(out)
@@ -1334,7 +1495,11 @@ impl App {
         if let (true, Err(e)) = (main, phrase(&slots)) {
             return card(out.push(text(e.to_string()).size(13).color(ERROR)));
         }
-        let copy = if self.copied { "Copied" } else { "Copy command" };
+        let copy = if self.copied {
+            "Copied"
+        } else {
+            "Copy command"
+        };
         out = out
             .push(hint(if main {
                 "Apply saves the old keys, writes, checks every key, then asks you to type a phrase. \
@@ -1384,7 +1549,11 @@ fn writing(job: &Job) -> Element<'_, Message> {
     };
     let name = job.kind.keyboard().name();
     let ask = format!("The change is live. To keep it, type this on the {name}, then Enter:");
-    let say = if job.wrong { "That does not match. Try again." } else { "" };
+    let say = if job.wrong {
+        "That does not match. Try again."
+    } else {
+        ""
+    };
     card(
         out.push(text(ask).size(15))
             .push(text(phrase).size(24).color(CYAN))
@@ -1399,9 +1568,12 @@ fn writing(job: &Job) -> Element<'_, Message> {
             .push(
                 row![
                     plain("Undo now", Some(Message::Cancel)),
-                    text(format!("Undoes itself in {} seconds, or if you close this window.", job.left))
-                        .size(13)
-                        .color(MUTED),
+                    text(format!(
+                        "Undoes itself in {} seconds, or if you close this window.",
+                        job.left
+                    ))
+                    .size(13)
+                    .color(MUTED),
                 ]
                 .spacing(12)
                 .align_y(Center),
@@ -1409,7 +1581,11 @@ fn writing(job: &Job) -> Element<'_, Message> {
     )
 }
 
-fn chip_button<'a>(label: impl text::IntoFragment<'a>, on: bool, message: Message) -> Element<'a, Message> {
+fn chip_button<'a>(
+    label: impl text::IntoFragment<'a>,
+    on: bool,
+    message: Message,
+) -> Element<'a, Message> {
     button(text(label).size(13).color(if on { TEXT } else { MUTED }))
         .padding([5, 11])
         .style(move |_, _| face(if on { PURPLE } else { PANEL }, EDGE, 1.0, TEXT))
@@ -1429,7 +1605,11 @@ fn face(fill: Color, edge: Color, width: f32, ink: Color) -> button::Style {
     button::Style {
         background: Some(Background::Color(fill)),
         text_color: ink,
-        border: Border { color: edge, width, radius: border::radius(7) },
+        border: Border {
+            color: edge,
+            width,
+            radius: border::radius(7),
+        },
         ..button::Style::default()
     }
 }
@@ -1437,7 +1617,11 @@ fn face(fill: Color, edge: Color, width: f32, ink: Color) -> button::Style {
 fn panel(fill: Color) -> container::Style {
     container::Style {
         background: Some(Background::Color(fill)),
-        border: Border { color: EDGE, width: 1.0, radius: border::radius(12) },
+        border: Border {
+            color: EDGE,
+            width: 1.0,
+            radius: border::radius(12),
+        },
         ..container::Style::default()
     }
 }
@@ -1452,11 +1636,18 @@ fn plain<'a>(label: &'a str, message: Option<Message>) -> Element<'a, Message> {
 }
 
 fn card<'a>(content: iced::widget::Column<'a, Message>) -> Element<'a, Message> {
-    container(content.spacing(10)).padding(16).width(Fill).style(|_| panel(RAISED)).into()
+    container(content.spacing(10))
+        .padding(16)
+        .width(Fill)
+        .style(|_| panel(RAISED))
+        .into()
 }
 
 /// Rows of keys in a frame as wide as the window.
-fn keyboard<'a>(lines: impl IntoIterator<Item = Element<'a, Message>>, scale: f32) -> Element<'a, Message> {
+fn keyboard<'a>(
+    lines: impl IntoIterator<Item = Element<'a, Message>>,
+    scale: f32,
+) -> Element<'a, Message> {
     container(column(lines).spacing(board::GAP * scale))
         .center_x(Fill)
         .padding(board::PADDING)
@@ -1477,7 +1668,12 @@ fn note<'a>(label: impl text::IntoFragment<'a>, color: Color) -> Element<'a, Mes
 }
 
 fn swatch<'a>(color: Color, label: &'a str) -> Element<'a, Message> {
-    row![text("■").size(13).color(color), text(label).size(13).color(MUTED)].spacing(6).into()
+    row![
+        text("■").size(13).color(color),
+        text(label).size(13).color(MUTED)
+    ]
+    .spacing(6)
+    .into()
 }
 
 fn cyberpastel() -> Theme {
@@ -1545,16 +1741,28 @@ mod tests {
     fn keys(main: Vec<u32>) -> Keys {
         let factory = || BASE.to_vec();
         let layers = [main, factory(), factory(), factory()];
-        Keys { profile: 0, layers, fn_win: WIN.to_vec(), fn_mac: MAC.to_vec() }
+        Keys {
+            profile: 0,
+            layers,
+            fn_win: WIN.to_vec(),
+            fn_mac: MAC.to_vec(),
+        }
     }
 
     fn loaded(main: Vec<u32>) -> Message {
         let keys = keys(main);
-        Message::Loaded(Ok(Board { keys, lights: Ok(lights(RAIN)), settings: settings() }))
+        Message::Loaded(Ok(Board {
+            keys,
+            lights: Ok(lights(RAIN)),
+            settings: settings(),
+        }))
     }
 
     fn settings() -> Settings {
-        Settings { switches: Ok(Switches::Mechanical), ..settings::read(&mut fake()) }
+        Settings {
+            switches: Ok(Switches::Mechanical),
+            ..settings::read(&mut fake())
+        }
     }
 
     #[test]
@@ -1564,7 +1772,8 @@ mod tests {
         let exits = |task: Task<Message>| {
             let stream = iced_test::runtime::task::into_stream(task);
             stream.is_some_and(|stream| {
-                block_on_stream(stream).any(|action| matches!(action, iced_test::runtime::Action::Exit))
+                block_on_stream(stream)
+                    .any(|action| matches!(action, iced_test::runtime::Action::Exit))
             })
         };
         assert!(exits(app.update(Message::Close)));
@@ -1608,7 +1817,10 @@ mod tests {
         let _ = app.update(Message::Close);
         assert!(app.explaining && app.window.is_some());
         let _ = app.update(Message::Outside(Outside::Tray(false)));
-        let _ = app.update(Message::Live(live::Edit::Turn(gk68_live::Kind::Screen, None)));
+        let _ = app.update(Message::Live(live::Edit::Turn(
+            gk68_live::Kind::Screen,
+            None,
+        )));
         assert!(!app.stays());
         click(&mut app, "Back to the keyboard");
         assert!(ui(&app).find("Live features").is_ok());
@@ -1629,15 +1841,28 @@ mod tests {
             plug(&mut app, keyboards);
             assert_eq!(shown(&app), expected, "{keyboards:?}");
         }
-        assert!(ui(&app).find("There are no live features for the UT47.2.").is_ok());
+        assert!(
+            ui(&app)
+                .find("There are no live features for the UT47.2.")
+                .is_ok()
+        );
         let _ = app.update(Message::Plugged(vec![]));
-        assert!(shown(&app) == [false; 3] && ui(&app).find("No keyboard found. Plug one in by USB to see what it can do.").is_ok());
+        assert!(
+            shown(&app) == [false; 3]
+                && ui(&app)
+                    .find("No keyboard found. Plug one in by USB to see what it can do.")
+                    .is_ok()
+        );
         // One that is on can still be turned off without its keyboard.
         plug(&mut app, &[Keyboard::Gk64]);
         click(&mut app, "On");
         click(&mut app, "I understand, turn it on");
         plug(&mut app, &[Keyboard::If68]);
-        assert!(ui(&app).find("GK64 lights is on and waits for its keyboard.").is_ok());
+        assert!(
+            ui(&app)
+                .find("GK64 lights is on and waits for its keyboard.")
+                .is_ok()
+        );
         click(&mut app, "Turn off");
         assert!(!app.stays() && ui(&app).find("Turn off").is_err());
     }
@@ -1655,7 +1880,13 @@ mod tests {
         app.locked = vec![Keyboard::If68];
         assert!(!has(&app, "Got it"), "it cannot run yet");
         app.locked.clear();
-        assert!(has(&app, "Fn+P") && has(&app, "That is the factory setting. Your keys could not be read just now."));
+        assert!(
+            has(&app, "Fn+P")
+                && has(
+                    &app,
+                    "That is the factory setting. Your keys could not be read just now."
+                )
+        );
         // No key has the action, as the fixture has it.
         let mut state = via_state();
         let _ = app.update(Message::ViaLoaded(Ok(state.clone())));
@@ -1665,13 +1896,21 @@ mod tests {
         (state.layers[1][18], state.layers[3][18]) = (0x1a, 0x7e10);
         let _ = app.update(Message::ViaLoaded(Ok(state)));
         assert!(has(&app, "Fn+Q or Fn+W"));
-        assert!(has(&app, "Every GIF slot shows the live page, so it does not matter which one you are on."));
+        assert!(has(
+            &app,
+            "Every GIF slot shows the live page, so it does not matter which one you are on."
+        ));
         click(&mut app, "Got it");
-        assert!(!has(&app, "Got it") && has(&app, "To see it, press Fn+Q or Fn+W on the keyboard."));
+        assert!(
+            !has(&app, "Got it") && has(&app, "To see it, press Fn+Q or Fn+W on the keyboard.")
+        );
         // Turning it off closes the note too, and the GK64 needs none.
         click(&mut app, "Live page");
         assert!(has(&app, "Got it"));
-        let _ = app.update(Message::Live(live::Edit::Turn(gk68_live::Kind::Screen, None)));
+        let _ = app.update(Message::Live(live::Edit::Turn(
+            gk68_live::Kind::Screen,
+            None,
+        )));
         assert!(!has(&app, "Got it"));
         plug(&mut app, &[Keyboard::Gk64]);
         click(&mut app, "On");
@@ -1692,7 +1931,9 @@ mod tests {
         let _ = app.update(Message::ViaLoaded(Err("Cannot open".into())));
         click(&mut app, "Allow access");
         assert!(has(&app, "Waiting for the password...") && !has(&app, "Allow access"));
-        let _ = app.update(Message::Access(access::Edit::Ended(Err("No password".into()))));
+        let _ = app.update(Message::Access(access::Edit::Ended(Err(
+            "No password".into()
+        ))));
         assert!(has(&app, "No password"));
         click(&mut app, "Try again");
         let _ = app.update(Message::Access(access::Edit::Ended(Ok(()))));
@@ -1745,7 +1986,9 @@ mod tests {
         plug(&mut app, &[Keyboard::If68]);
         let _ = app.update(Message::ViaLoaded(Ok(via_state())));
         assert!(!has(&app, banner));
-        let _ = app.update(Message::Access(access::Edit::Untested(vec![Keyboard::If68])));
+        let _ = app.update(Message::Access(access::Edit::Untested(vec![
+            Keyboard::If68,
+        ])));
         assert!(has(&app, banner));
         app.accepted.clear();
         let _ = app.write(Order::Clock);
@@ -1761,15 +2004,28 @@ mod tests {
     fn lookalike(name: &str) -> gk68::report::Board {
         let root = std::env::temp_dir().join(format!("gk68-gui-{name}-{}", std::process::id()));
         let usb = root.join("1-2");
-        for (number, protocol, descriptor) in [("00", "01", &[5, 1][..]), ("01", "00", gk68::if68::IF68.usb.descriptor)] {
+        for (number, protocol, descriptor) in [
+            ("00", "01", &[5, 1][..]),
+            ("01", "00", gk68::if68::IF68.usb.descriptor),
+        ] {
             let dir = usb.join(format!("1-2:1.{number}"));
             std::fs::create_dir_all(dir.join("0003:1.1/hidraw/hidraw-none")).unwrap();
-            for (file, text) in [("bInterfaceNumber", number), ("bInterfaceClass", "03"), ("bInterfaceSubClass", "00"), ("bInterfaceProtocol", protocol)] {
+            for (file, text) in [
+                ("bInterfaceNumber", number),
+                ("bInterfaceClass", "03"),
+                ("bInterfaceSubClass", "00"),
+                ("bInterfaceProtocol", protocol),
+            ] {
                 std::fs::write(dir.join(file), text).unwrap();
             }
             std::fs::write(dir.join("0003:1.1/report_descriptor"), descriptor).unwrap();
         }
-        for (file, text) in [("idVendor", "1234"), ("idProduct", "5678"), ("product", name), ("bcdDevice", "0100")] {
+        for (file, text) in [
+            ("idVendor", "1234"),
+            ("idProduct", "5678"),
+            ("product", name),
+            ("bcdDevice", "0100"),
+        ] {
             std::fs::write(usb.join(file), text).unwrap();
         }
         let board = gk68::report::boards_in(&root).remove(0);
@@ -1787,7 +2043,10 @@ mod tests {
         assert!(has(&app, "Is your keyboard plugged in, but not found?"));
         let board = lookalike("Other 68");
         let _ = app.update(seen(vec![board.clone()]));
-        assert!(has(&app, "Other 68 (1234:5678) is not supported yet, but it looks like a VIA keyboard, which the app knows."));
+        assert!(has(
+            &app,
+            "Other 68 (1234:5678) is not supported yet, but it looks like a VIA keyboard, which the app knows."
+        ));
         click(&mut app, "Report a keyboard");
         assert!(has(&app, "This is all of the report") && has(&app, board.text(None).as_str()));
         // It is asked only after a yes, and once.
@@ -1802,7 +2061,10 @@ mod tests {
         click(&mut app, "I understand, ask it once");
         assert!(has(&app, "Asking the keyboard..."));
         let answer = Ok("VIA 12".to_string());
-        let _ = app.update(Message::Report(report::Edit::Answered(Box::new(board.clone()), answer.clone())));
+        let _ = app.update(Message::Report(report::Edit::Answered(
+            Box::new(board.clone()),
+            answer.clone(),
+        )));
         assert!(has(&app, "It answered: VIA 12") && has(&app, board.text(Some(&answer)).as_str()));
         assert!(!has(&app, "Ask the keyboard"));
         // The answer and the yes were for that one only.
@@ -1820,7 +2082,11 @@ mod tests {
         let mut app = ready();
         app.asked_paint = Some(Paint::Dazzle);
         let status = gk68_live::Report::Status(gk68_live::Kind::Screen, gk68_live::Status::Away);
-        for report in [status, gk68_live::Report::App("Signal".into()), gk68_live::Report::App("signal".into())] {
+        for report in [
+            status,
+            gk68_live::Report::App("Signal".into()),
+            gk68_live::Report::App("signal".into()),
+        ] {
             let _ = app.update(Message::LiveNews(live::News::Report(report)));
         }
         assert!(app.asked_paint.is_some());
@@ -1840,7 +2106,11 @@ mod tests {
 
     #[test]
     fn leaving_waits_for_the_undo() {
-        for (event, hidden) in [(Message::Close, true), (Message::Outside(Outside::Quit), false), (Message::Outside(Outside::Stop), false)] {
+        for (event, hidden) in [
+            (Message::Close, true),
+            (Message::Outside(Outside::Quit), false),
+            (Message::Outside(Outside::Stop), false),
+        ] {
             let dev = fake();
             let (mut app, order) = applying();
             (app.window, app.tray, app.explained) = (Some(window::Id::unique()), true, [true; 2]);
@@ -1858,7 +2128,10 @@ mod tests {
 
     #[test]
     fn a_failed_undo_brings_a_lost_window_back() {
-        let dev = Fake { accept: 1, ..fake() };
+        let dev = Fake {
+            accept: 1,
+            ..fake()
+        };
         let (mut app, order) = applying();
         let id = window::Id::unique();
         (app.window, app.tray, app.explained) = (Some(id), true, [true; 2]);
@@ -1924,14 +2197,21 @@ mod tests {
                 click(&mut app, label);
                 let _ = app.update(Message::Assign(Choice(0x0500)));
                 assert!(app.planned().is_empty(), "{label}");
-                assert!(ui(&app).find("Protected, so you can always fix the keyboard.").is_ok());
+                assert!(
+                    ui(&app)
+                        .find("Protected, so you can always fix the keyboard.")
+                        .is_ok()
+                );
             }
         }
     }
 
     #[test]
     fn fn_combos_apply_to_their_own_map_and_undo() {
-        for (view, os, tab) in [(View::FnWin, 0, "Fn (Windows)"), (View::FnMac, 1, "Fn (Mac)")] {
+        for (view, os, tab) in [
+            (View::FnWin, 0, "Fn (Windows)"),
+            (View::FnMac, 1, "Fn (Mac)"),
+        ] {
             let dev = fake();
             let before = dev.maps.lock().unwrap().clone();
             let mut app = ready();
@@ -1959,10 +2239,21 @@ mod tests {
             let mut expected = before.clone();
             expected[16 + usize::from(os)][82 * 4..83 * 4].copy_from_slice(&[0, 0, 0x4b, 0]);
             assert_eq!(*dev.maps.lock().unwrap(), expected);
-            assert!(matches!(app.status, Status::Reading), "the maps are read again");
+            assert!(
+                matches!(app.status, Status::Reading),
+                "the maps are read again"
+            );
             let mut keys = keys(BASE.to_vec());
-            if os == 0 { keys.fn_win[82] = 0x4b00 } else { keys.fn_mac[82] = 0x4b00 }
-            let _ = app.update(Message::Loaded(Ok(Board { keys, lights: Ok(lights(RAIN)), settings: settings() })));
+            if os == 0 {
+                keys.fn_win[82] = 0x4b00
+            } else {
+                keys.fn_mac[82] = 0x4b00
+            }
+            let _ = app.update(Message::Loaded(Ok(Board {
+                keys,
+                lights: Ok(lights(RAIN)),
+                settings: settings(),
+            })));
             assert!(app.planned().is_empty());
             let backup = app.undo[0].clone();
             click(&mut app, "Undo last change");
@@ -1975,7 +2266,10 @@ mod tests {
     #[test]
     fn a_failed_fn_check_puts_the_old_combo_back() {
         // The first write is dropped, so the check fails and the undo runs.
-        let dev = Fake { accept: 0, ..fake() };
+        let dev = Fake {
+            accept: 0,
+            ..fake()
+        };
         let mut app = ready();
         let _ = app.update(Message::Show(View::FnWin));
         let _ = app.update(Message::Select(82));
@@ -2012,7 +2306,9 @@ mod tests {
         let _ = app.update(Message::Select(9));
         let _ = app.update(Message::Assign(Choice(0x0500)));
         click(&mut app, "Profile 3");
-        drive(&mut app, &dev, Order::Profile(2), |_| panic!("factory keys need no phrase"));
+        drive(&mut app, &dev, Order::Profile(2), |_| {
+            panic!("factory keys need no phrase")
+        });
         assert!(matches!(app.outcome, Some(Ok(_))), "{:?}", app.outcome);
         assert!(app.profile() == 2 && *dev.profile.lock().unwrap() == 2);
         assert!(app.planned().is_empty() && app.plans[0].len() == 1);
@@ -2037,7 +2333,11 @@ mod tests {
         for (kind, profile) in [(Kind::Keys, 2), (Kind::Profile, 0)] {
             let mut keys = keys(BASE.to_vec());
             keys.profile = 2;
-            let _ = app.update(Message::Loaded(Ok(Board { keys, lights: Ok(lights(RAIN)), settings: settings() })));
+            let _ = app.update(Message::Loaded(Ok(Board {
+                keys,
+                lights: Ok(lights(RAIN)),
+                settings: settings(),
+            })));
             let backup = app.undo.last().unwrap().clone();
             assert_eq!(backup.kind, kind);
             click(&mut app, "Undo last change");
@@ -2052,7 +2352,10 @@ mod tests {
 
     #[test]
     fn a_failed_switch_reads_the_board_again() {
-        let dev = Fake { accept: 0, ..fake() };
+        let dev = Fake {
+            accept: 0,
+            ..fake()
+        };
         let mut app = ready();
         click(&mut app, "Profile 2");
         drive(&mut app, &dev, Order::Profile(1), |_| panic!());
@@ -2066,7 +2369,13 @@ mod tests {
         layers[0][4 * 16 + 7] = 0x7e1c;
         layers[2][0] = 0x35;
         layers[0][3 * 16 + 14] = 0x52;
-        let lighting = gk68::via::Lighting { brightness: 204, effect: 44, speed: 99, hue: 0, saturation: 255 };
+        let lighting = gk68::via::Lighting {
+            brightness: 204,
+            effect: 44,
+            speed: 99,
+            hue: 0,
+            saturation: 255,
+        };
         gk68::via::State {
             protocol: 12,
             firmware: 0,
@@ -2143,8 +2452,16 @@ mod tests {
                 0x02 => (),
                 0x11 => b[1] = state.layers.len() as u8,
                 0x12 => {
-                    let keys: Vec<u8> = state.layers.concat().iter().flat_map(|k| k.to_be_bytes()).collect();
-                    let (at, len) = (usize::from(u16::from_be_bytes([b[1], b[2]])), usize::from(b[3]));
+                    let keys: Vec<u8> = state
+                        .layers
+                        .concat()
+                        .iter()
+                        .flat_map(|k| k.to_be_bytes())
+                        .collect();
+                    let (at, len) = (
+                        usize::from(u16::from_be_bytes([b[1], b[2]])),
+                        usize::from(b[3]),
+                    );
                     b[4..4 + len].copy_from_slice(&keys[at..at + len]);
                 }
                 0x14 => {
@@ -2176,8 +2493,13 @@ mod tests {
                     0x83 => (light.hue, light.saturation) = (n, b[3]),
                     other => panic!("{other:x} must never be sent"),
                 },
-                (0x05, row) => state.layers[usize::from(b[1])][usize::from(row) * cols + usize::from(b[3])] = code,
-                (0x15, _) => state.knob.as_mut().unwrap()[usize::from(b[1])][usize::from(b[3])] = code,
+                (0x05, row) => {
+                    state.layers[usize::from(b[1])][usize::from(row) * cols + usize::from(b[3])] =
+                        code
+                }
+                (0x15, _) => {
+                    state.knob.as_mut().unwrap()[usize::from(b[1])][usize::from(b[3])] = code
+                }
                 (0x07, 1) => light.brightness = b[3],
                 (0x07, 2) => light.effect = b[3],
                 (0x07, 3) => light.speed = b[3],
@@ -2194,7 +2516,10 @@ mod tests {
     }
 
     fn assign(app: &mut App, layer: usize, place: via::Place, code: u16) {
-        let action = via::offered(app.via_edits.board).into_iter().find(|action| action.code == code).unwrap();
+        let action = via::offered(app.via_edits.board)
+            .into_iter()
+            .find(|action| action.code == code)
+            .unwrap();
         let _ = app.update(Message::ShowLayer(layer));
         let _ = app.update(Message::SelectPlace(place));
         edit(app, via::Edit::Assign(action));
@@ -2212,8 +2537,19 @@ mod tests {
     const RIGHT: via::Place = via::Place::Turn { clockwise: true };
 
     fn planned_order(app: &App) -> Order {
-        let keys = app.via_edits.plan.iter().map(|(&spot, &code)| (spot, code)).collect();
-        Order::ViaKeys(app.via_edits.keyboard, gk68::live_via::Change { keys, ..Default::default() })
+        let keys = app
+            .via_edits
+            .plan
+            .iter()
+            .map(|(&spot, &code)| (spot, code))
+            .collect();
+        Order::ViaKeys(
+            app.via_edits.keyboard,
+            gk68::live_via::Change {
+                keys,
+                ..Default::default()
+            },
+        )
     }
 
     #[test]
@@ -2226,16 +2562,27 @@ mod tests {
         assert!(ui(&app).find("Fn (Mac): Knob right  →  Play/pause").is_ok());
         let order = planned_order(&app);
         click(&mut app, "Apply to keyboard");
-        assert_eq!(app.job.as_ref().unwrap().kind, Kind::ViaKeys(Keyboard::If68));
+        assert_eq!(
+            app.job.as_ref().unwrap().kind,
+            Kind::ViaKeys(Keyboard::If68)
+        );
         let mut asked = 0;
         drive_via(&mut app, &dev, order, |app| {
             asked += 1;
-            assert!(ui(app).find("The change is live. To keep it, type this on the IF68, then Enter:").is_ok());
+            assert!(
+                ui(app)
+                    .find("The change is live. To keep it, type this on the IF68, then Enter:")
+                    .is_ok()
+            );
             let phrase = app.job.as_ref().unwrap().ask.unwrap();
             let _ = app.update(Message::Typed(phrase.into()));
             let _ = app.update(Message::Confirm);
         });
-        assert!(asked == 1 && matches!(app.outcome, Some(Ok(_))), "{:?}", app.outcome);
+        assert!(
+            asked == 1 && matches!(app.outcome, Some(Ok(_))),
+            "{:?}",
+            app.outcome
+        );
         let mut expected = via_state();
         expected.layers[0][16] = 0x2b;
         expected.knob.as_mut().unwrap()[3][1] = 0xae;
@@ -2246,7 +2593,9 @@ mod tests {
 
         let backup = app.undo[0].clone();
         click(&mut app, "Undo last change");
-        drive_via(&mut app, &dev, Order::Restore(backup.clone()), |_| panic!("no phrase to undo"));
+        drive_via(&mut app, &dev, Order::Restore(backup.clone()), |_| {
+            panic!("no phrase to undo")
+        });
         assert!(app.undo.is_empty() && matches!(app.outcome, Some(Ok(_))));
         assert_eq!(dev.state(), via_state());
         std::fs::remove_file(&backup.path).unwrap();
@@ -2273,7 +2622,11 @@ mod tests {
         for at in gk68::if68::IF68.locked {
             for layer in 0..4 {
                 assign(&mut app, layer, via::Place::Key(*at), 0x2b);
-                assert!(ui(&app).find("Protected, so you can always fix the keyboard.").is_ok());
+                assert!(
+                    ui(&app)
+                        .find("Protected, so you can always fix the keyboard.")
+                        .is_ok()
+                );
             }
         }
         assign(&mut app, 0, TAB, 0x04);
@@ -2297,18 +2650,52 @@ mod tests {
         let dev = FakeVia::new();
         let mut app = on_if68(&dev);
         click(&mut app, "Lighting");
-        assert!(ui(&app).find("Apply lighting").is_err(), "nothing picked yet");
+        assert!(
+            ui(&app).find("Apply lighting").is_err(),
+            "nothing picked yet"
+        );
         edit(&mut app, via::Edit::Effect("breathing"));
         edit(&mut app, via::Edit::Brightness(90));
         click(&mut app, "Purple");
-        let via::Tweaks { effect, brightness, speed, color } = app.via_edits.light.clone();
-        assert_eq!((effect, brightness, speed, color), (Some(5), Some(90), None, Some((183, 162))));
+        let via::Tweaks {
+            effect,
+            brightness,
+            speed,
+            color,
+        } = app.via_edits.light.clone();
+        assert_eq!(
+            (effect, brightness, speed, color),
+            (Some(5), Some(90), None, Some((183, 162)))
+        );
         click(&mut app, "Apply lighting");
-        let change = gk68::live_via::Change { keys: vec![], effect, brightness, speed, color };
-        drive_via(&mut app, &dev, Order::ViaLights(Keyboard::If68, change), |_| panic!("no phrase for lighting"));
+        let change = gk68::live_via::Change {
+            keys: vec![],
+            effect,
+            brightness,
+            speed,
+            color,
+        };
+        drive_via(
+            &mut app,
+            &dev,
+            Order::ViaLights(Keyboard::If68, change),
+            |_| panic!("no phrase for lighting"),
+        );
         assert!(matches!(app.outcome, Some(Ok(_))), "{:?}", app.outcome);
-        let light = gk68::via::Lighting { brightness: 90, effect: 5, speed: 99, hue: 183, saturation: 162 };
-        assert_eq!(dev.state(), gk68::via::State { lighting: Ok(light), ..via_state() });
+        let light = gk68::via::Lighting {
+            brightness: 90,
+            effect: 5,
+            speed: 99,
+            hue: 183,
+            saturation: 162,
+        };
+        assert_eq!(
+            dev.state(),
+            gk68::via::State {
+                lighting: Ok(light),
+                ..via_state()
+            }
+        );
         let _ = app.update(Message::ViaLoaded(Ok(dev.state())));
         assert!(app.via_edits.light == via::Tweaks::default());
         assert!(ui(&app).find("This is what the board shows now.").is_ok());
@@ -2324,7 +2711,13 @@ mod tests {
         layers[0].fill(4);
         (layers[0][35], layers[0][40], layers[0][43]) = (0x5cd9, 0x5102, 0x5101);
         layers[1][36] = 0x5c00;
-        let lighting = gk68::via::Lighting { brightness: 255, effect: 7, speed: 0, hue: 0, saturation: 255 };
+        let lighting = gk68::via::Lighting {
+            brightness: 255,
+            effect: 7,
+            speed: 0,
+            hue: 0,
+            saturation: 255,
+        };
         gk68::via::State {
             protocol: 9,
             firmware: 0,
@@ -2354,8 +2747,13 @@ mod tests {
         assign(&mut app, 1, boot, 0xe0);
         let order = planned_order(&app);
         click(&mut app, "Apply to keyboard");
-        assert_eq!(app.job.as_ref().unwrap().kind, Kind::ViaKeys(Keyboard::Ut472));
-        drive_via(&mut app, &dev, order, |_| panic!("no phrase for this layer"));
+        assert_eq!(
+            app.job.as_ref().unwrap().kind,
+            Kind::ViaKeys(Keyboard::Ut472)
+        );
+        drive_via(&mut app, &dev, order, |_| {
+            panic!("no phrase for this layer")
+        });
         assert!(matches!(app.outcome, Some(Ok(_))), "{:?}", app.outcome);
         assert_eq!(dev.state().layers[1][36], 0xe0);
         let _ = app.update(Message::ViaLoaded(Ok(dev.state())));
@@ -2375,11 +2773,27 @@ mod tests {
         assert!(ui(&app).find("Brightness").is_ok() && ui(&app).find("Speed").is_err());
         edit(&mut app, via::Edit::Effect("solid color"));
         click(&mut app, "Purple");
-        let via::Tweaks { effect, brightness, speed, color } = app.via_edits.light.clone();
+        let via::Tweaks {
+            effect,
+            brightness,
+            speed,
+            color,
+        } = app.via_edits.light.clone();
         assert_eq!((effect, speed), (Some(1), None));
         click(&mut app, "Apply lighting");
-        let change = gk68::live_via::Change { keys: vec![], effect, brightness, speed, color };
-        drive_via(&mut app, &dev, Order::ViaLights(Keyboard::Ut472, change), |_| panic!());
+        let change = gk68::live_via::Change {
+            keys: vec![],
+            effect,
+            brightness,
+            speed,
+            color,
+        };
+        drive_via(
+            &mut app,
+            &dev,
+            Order::ViaLights(Keyboard::Ut472, change),
+            |_| panic!(),
+        );
         assert!(matches!(app.outcome, Some(Ok(_))), "{:?}", app.outcome);
         let light = dev.state().lighting.unwrap();
         assert_eq!((light.effect, light.hue, light.saturation), (1, 183, 162));
@@ -2391,20 +2805,39 @@ mod tests {
         let fake = FakeVia::new();
         let (events, stream) = unbounded();
         let (_answer, answers) = channel();
-        let change = gk68::live_via::Change { brightness: Some(1), ..Default::default() };
+        let change = gk68::live_via::Change {
+            brightness: Some(1),
+            ..Default::default()
+        };
         let order = Order::ViaLights(Keyboard::Ut472, change);
         let (link, board) = (fake.clone(), dev.via_edits.board);
-        writer::run_via(board, || Ok(link), order, |_: &str| panic!("no backup"), &events, &answers, |_| (), Duration::ZERO);
+        writer::run_via(
+            board,
+            || Ok(link),
+            order,
+            |_: &str| panic!("no backup"),
+            &events,
+            &answers,
+            |_| (),
+            Duration::ZERO,
+        );
         drop(events);
         let last = block_on_stream(stream).last();
-        assert!(matches!(last, Some(Event::Done(Err(e))) if e.contains("other keyboard")) && fake.writes() == 0);
+        assert!(
+            matches!(last, Some(Event::Done(Err(e))) if e.contains("other keyboard"))
+                && fake.writes() == 0
+        );
     }
 
     /// The screen is open already, and keeps the commands it gets.
     impl gk68::screen::Port for FakeVia {
         fn ask(&mut self, what: gk68::screen::Ask) -> gk68::Result<gk68::via::Report> {
             let mut reply = what.request();
-            assert_eq!(reply[..2], [0xaa, 0xe2], "it is open, so only this is asked");
+            assert_eq!(
+                reply[..2],
+                [0xaa, 0xe2],
+                "it is open, so only this is asked"
+            );
             reply[8] = 1;
             what.answer(&reply).unwrap()
         }
@@ -2434,11 +2867,22 @@ mod tests {
             assert!(ui(&app).find("Setting the clock on the screen").is_ok());
             let sent = Arc::new(Mutex::new(vec![]));
             let (keyboard, commands) = (dev.clone(), sent.clone());
-            drive_with(&mut app, |_| panic!("no phrase for the clock"), move |path, events, _, _| {
-                let panel = || Ok(Some(FakePanel(commands.clone(), fails)));
-                let now = gk68::screen::Moment::now;
-                writer::run_clock(|| Ok(keyboard.clone()), panel, now, |_: &str| Ok(path), events, |_| ());
-            });
+            drive_with(
+                &mut app,
+                |_| panic!("no phrase for the clock"),
+                move |path, events, _, _| {
+                    let panel = || Ok(Some(FakePanel(commands.clone(), fails)));
+                    let now = gk68::screen::Moment::now;
+                    writer::run_clock(
+                        || Ok(keyboard.clone()),
+                        panel,
+                        now,
+                        |_: &str| Ok(path),
+                        events,
+                        |_| (),
+                    );
+                },
+            );
             assert_eq!(*sent.lock().unwrap(), [0x10, 0x17, 0x11]);
             match &app.outcome {
                 Some(Ok(words)) => assert!(!fails && words.contains("time of this computer")),
@@ -2460,7 +2904,11 @@ mod tests {
         let crc = |data: &[u8]| {
             data.iter().fold(0xffffu16, |crc, &byte| {
                 (0..8).fold(crc ^ (u16::from(byte) << 8), |crc, _| {
-                    if crc & 0x8000 != 0 { (crc << 1) ^ 0x1021 } else { crc << 1 }
+                    if crc & 0x8000 != 0 {
+                        (crc << 1) ^ 0x1021
+                    } else {
+                        crc << 1
+                    }
                 })
             })
         };
@@ -2518,16 +2966,35 @@ mod tests {
         app
     }
 
-    fn drive_gk64(app: &mut App, dev: &FakeGk64, memory: &std::path::Path, order: Order, at_ask: impl FnMut(&mut App)) {
+    fn drive_gk64(
+        app: &mut App,
+        dev: &FakeGk64,
+        memory: &std::path::Path,
+        order: Order,
+        at_ask: impl FnMut(&mut App),
+    ) {
         let (dev, memory) = (dev.clone(), Memory::at(memory.into()));
         drive_with(app, at_ask, move |path, events, answers, tick| {
-            writer::run_gk64(|| Ok(dev), &memory, order, |_| Ok(path), events, answers, |_| (), tick);
+            writer::run_gk64(
+                || Ok(dev),
+                &memory,
+                order,
+                |_| Ok(path),
+                events,
+                answers,
+                |_| (),
+                tick,
+            );
         });
     }
 
     fn keep(app: &mut App) {
         let phrase = app.job.as_ref().unwrap().ask.unwrap();
-        assert!(ui(app).find("The change is live. To keep it, type this on the GK64, then Enter:").is_ok());
+        assert!(
+            ui(app)
+                .find("The change is live. To keep it, type this on the GK64, then Enter:")
+                .is_ok()
+        );
         let _ = app.update(Message::Typed(phrase.into()));
         let _ = app.update(Message::Confirm);
     }
@@ -2542,7 +3009,11 @@ mod tests {
         click(&mut app, "Apply to keyboard");
         drive_gk64(&mut app, &dev, &file, order, keep);
         // Nothing was known before, so there is nothing to go back to.
-        assert!(matches!(app.outcome, Some(Ok(_))) && app.undo.is_empty() && app.gk64_edits.draft.is_none());
+        assert!(
+            matches!(app.outcome, Some(Ok(_)))
+                && app.undo.is_empty()
+                && app.gk64_edits.draft.is_none()
+        );
         let first = Memory::at(file.clone()).layer().unwrap();
         assert_eq!(first.keys[&CAPS], Does::Action(0x2900));
 
@@ -2550,15 +3021,27 @@ mod tests {
         let _ = app.update(gk64_state(Some(first.clone())));
         assert!(ui(&app).find("Apply to keyboard").is_err());
         let slot = |name: &str| (0..128).find(|&i| position(i) == name).unwrap();
-        for (tab, name, planned) in [("Fn combos", "Q", false), ("Keys", "Enter", false), ("Keys", "Caps Lock", true)] {
+        for (tab, name, planned) in [
+            ("Fn combos", "Q", false),
+            ("Keys", "Enter", false),
+            ("Keys", "Caps Lock", true),
+        ] {
             click(&mut app, tab);
             let _ = app.update(Message::Gk64(gk64::Edit::Select(slot(name))));
-            let _ = app.update(Message::Gk64(gk64::Edit::Assign(gk64::macro_action("hello"))));
+            let _ = app.update(Message::Gk64(gk64::Edit::Assign(gk64::macro_action(
+                "hello",
+            ))));
             assert_eq!(app.gk64_edits.draft.is_some(), planned, "{name}");
         }
         let second = app.gk64_edits.draft.clone().unwrap();
         click(&mut app, "Apply to keyboard");
-        drive_gk64(&mut app, &dev, &file, Order::Gk64Layer(second.clone()), keep);
+        drive_gk64(
+            &mut app,
+            &dev,
+            &file,
+            Order::Gk64Layer(second.clone()),
+            keep,
+        );
         assert!(Memory::at(file.clone()).layer().unwrap() == second);
 
         let _ = app.update(gk64_state(Some(second.clone())));
@@ -2571,9 +3054,13 @@ mod tests {
         let _ = app.update(gk64_state(Some(first)));
         let _ = app.update(Message::Gk64(gk64::Edit::Empty));
         let _ = app.update(Message::Gk64(gk64::Edit::Apply));
-        drive_gk64(&mut app, &dev, &file, Order::Gk64Layer(second), |app| click(app, "Undo now"));
+        drive_gk64(&mut app, &dev, &file, Order::Gk64Layer(second), |app| {
+            click(app, "Undo now")
+        });
         assert!(matches!(&app.outcome, Some(Err(e)) if e.contains("built-in")));
-        assert!(Memory::at(file.clone()).layer().unwrap() == Layer::default() && app.undo.len() == 1);
+        assert!(
+            Memory::at(file.clone()).layer().unwrap() == Layer::default() && app.undo.len() == 1
+        );
         std::fs::remove_file(&app.undo[0].path).unwrap();
         std::fs::remove_file(backup.path).unwrap();
         std::fs::remove_file(file).unwrap();
@@ -2588,7 +3075,12 @@ mod tests {
             let _ = app.update(Message::Gk64(gk64::Edit::Text(text.into())));
             click(app, "Add macro");
         };
-        for (name, text) in [("", "a"), ("x", ""), ("x", "caf\u{e9}"), ("x", &"a".repeat(32))] {
+        for (name, text) in [
+            ("", "a"),
+            ("x", ""),
+            ("x", "caf\u{e9}"),
+            ("x", &"a".repeat(32)),
+        ] {
             add(&mut app, name, text);
             assert!(app.gk64_edits.draft.is_none(), "{text}");
         }
@@ -2620,17 +3112,38 @@ mod tests {
         click(&mut app, "Store on layer 3");
         let picture = gk68::semitek::keys::themed(app.themes[0].as_ref().unwrap());
         let (dev, file) = (FakeGk64::default(), std::path::PathBuf::from(temp_path()));
-        drive_gk64(&mut app, &dev, &file, Order::Gk64Lights(Box::new(picture)), |_| panic!("no phrase"));
-        assert!(matches!(app.outcome, Some(Ok(w)) if w.contains("theme")), "{:?}", app.outcome);
+        drive_gk64(
+            &mut app,
+            &dev,
+            &file,
+            Order::Gk64Lights(Box::new(picture)),
+            |_| panic!("no phrase"),
+        );
+        assert!(
+            matches!(app.outcome, Some(Ok(w)) if w.contains("theme")),
+            "{:?}",
+            app.outcome
+        );
         assert!(app.gk64_edits.theme.is_none() && app.undo.is_empty());
-        let stored = |w: &gk68::semitek::light::Write| matches!(w, gk68::semitek::light::Write::StoreLighting(_));
-        assert_eq!(dev.0.lock().unwrap().iter().filter(|w| stored(w)).count(), 19);
+        let stored = |w: &gk68::semitek::light::Write| {
+            matches!(w, gk68::semitek::light::Write::StoreLighting(_))
+        };
+        assert_eq!(
+            dev.0.lock().unwrap().iter().filter(|w| stored(w)).count(),
+            19
+        );
         // A failure is shown, and the theme stays picked to try again.
         let _ = app.update(gk64_state(None));
         let _ = app.update(Message::Gk64(gk64::Edit::Theme(0)));
         click(&mut app, "Store on layer 3");
         let dev = FakeGk64(Default::default(), vec![5]);
-        drive_gk64(&mut app, &dev, &file, Order::Gk64Lights(Box::new(picture)), |_| ());
+        drive_gk64(
+            &mut app,
+            &dev,
+            &file,
+            Order::Gk64Lights(Box::new(picture)),
+            |_| (),
+        );
         assert!(matches!(app.outcome, Some(Err(_))) && app.gk64_edits.theme.is_some());
     }
 
@@ -2638,17 +3151,33 @@ mod tests {
     fn undo_stays_with_the_keyboard_on_display() {
         let dev = FakeVia::new();
         let mut app = on_if68(&dev);
-        let backup = |kind, path: &str| Backup { kind, path: path.into() };
-        app.undo = vec![backup(Kind::ViaLights(Keyboard::If68), "via"), backup(Kind::Keys, "gk")];
+        let backup = |kind, path: &str| Backup {
+            kind,
+            path: path.into(),
+        };
+        app.undo = vec![
+            backup(Kind::ViaLights(Keyboard::If68), "via"),
+            backup(Kind::Keys, "gk"),
+        ];
         app.outcome = Some(Ok("test"));
-        assert!(ui(&app).find("Old keys, knob and lighting saved in via").is_ok());
+        assert!(
+            ui(&app)
+                .find("Old keys, knob and lighting saved in via")
+                .is_ok()
+        );
         click(&mut app, "Undo last change");
-        assert_eq!(app.job.as_ref().unwrap().kind, Kind::ViaLights(Keyboard::If68));
+        assert_eq!(
+            app.job.as_ref().unwrap().kind,
+            Kind::ViaLights(Keyboard::If68)
+        );
         let _ = app.update(Message::Writer(Event::Done(Ok(()))));
         assert_eq!(app.undo, [backup(Kind::Keys, "gk")]);
         let _ = app.update(Message::ViaLoaded(Ok(dev.state())));
         let _ = app.update(Message::Undo);
-        assert!(app.job.is_none(), "the other backup is not for this keyboard");
+        assert!(
+            app.job.is_none(),
+            "the other backup is not for this keyboard"
+        );
 
         // Orders that reach the wrong writer change nothing.
         let mut app = on_if68(&dev);
@@ -2701,7 +3230,10 @@ mod tests {
         let _ = app.update(Message::Seen(vec![Gk68]));
         let _ = app.update(Message::Plugged(vec![Gk68]));
         let _ = app.update(loaded(BASE.to_vec()));
-        assert!(shows(&app, "GK68") && app.planned().len() == 1, "the plan waited");
+        assert!(
+            shows(&app, "GK68") && app.planned().len() == 1,
+            "the plan waited"
+        );
     }
 
     #[test]
@@ -2709,7 +3241,10 @@ mod tests {
         let mut app = ready();
         let _ = app.update(Message::AskPaint(Paint::CyberPastel));
         let _ = app.update(Message::Seen(vec![Keyboard::Gk68]));
-        assert!(app.asked_paint.is_some(), "looking does not answer the question");
+        assert!(
+            app.asked_paint.is_some(),
+            "looking does not answer the question"
+        );
         let _ = app.update(Message::Read);
         let _ = app.update(Message::Seen(vec![Keyboard::If68]));
         assert!(app.keyboard == Keyboard::Gk68 && app.plugged == [Keyboard::Gk68]);
@@ -2723,7 +3258,9 @@ mod tests {
     fn a_failed_read_says_why() {
         let mut app = App::new(Status::Reading);
         assert!(ui(&app).click("Read again").is_ok());
-        let _ = app.update(Message::Loaded(Err("Expected one GK68 candidate, got 0".into())));
+        let _ = app.update(Message::Loaded(Err(
+            "Expected one GK68 candidate, got 0".into()
+        )));
         assert!(ui(&app).find("Not connected").is_ok());
         click(&mut app, "Read again");
         assert!(matches!(app.status, Status::Reading));
@@ -2746,7 +3283,11 @@ mod tests {
     }
 
     fn fake() -> Fake {
-        let bytes = |map: &[u32]| map.iter().flat_map(|v| v.to_be_bytes()).collect::<Vec<u8>>();
+        let bytes = |map: &[u32]| {
+            map.iter()
+                .flat_map(|v| v.to_be_bytes())
+                .collect::<Vec<u8>>()
+        };
         let mut maps = vec![bytes(&BASE); 16];
         maps.extend([bytes(&WIN), bytes(&MAC)]);
         Fake {
@@ -2758,21 +3299,25 @@ mod tests {
             debounce: Arc::new(Mutex::new(10)),
             profile: Arc::default(),
             types: Arc::new(Mutex::new(vec![0; 128])),
-            options: Arc::new(Mutex::new(BTreeMap::from([0x83, 0x89, 0x91, 0x97].map(|op| {
-                let mut page = [0; 64];
-                (page[0], page[7]) = (op, !op);
-                if op == 0x91 {
-                    page[8..16].copy_from_slice(&[120, 0, 120, 0, 0x90, 6, 0x90, 6]);
-                }
-                (op, page)
-            })))),
+            options: Arc::new(Mutex::new(BTreeMap::from([0x83, 0x89, 0x91, 0x97].map(
+                |op| {
+                    let mut page = [0; 64];
+                    (page[0], page[7]) = (op, !op);
+                    if op == 0x91 {
+                        page[8..16].copy_from_slice(&[120, 0, 120, 0, 0x90, 6, 0x90, 6]);
+                    }
+                    (op, page)
+                },
+            )))),
         }
     }
 
     impl Fake {
         fn main(&self) -> Vec<u32> {
             let map = &self.maps.lock().unwrap()[0];
-            map.chunks(4).map(|b| u32::from_be_bytes(b.try_into().unwrap())).collect()
+            map.chunks(4)
+                .map(|b| u32::from_be_bytes(b.try_into().unwrap()))
+                .collect()
         }
         fn accepts(&self) -> bool {
             let mut writes = self.writes.lock().unwrap();
@@ -2855,7 +3400,10 @@ mod tests {
         }
         fn write_rgb(&mut self, frame: &gk68::rgb::Frame) -> gk68::Result<()> {
             if self.accepts() {
-                self.rgb.lock().unwrap().copy_from_slice(&frame.bytes()[1..8]);
+                self.rgb
+                    .lock()
+                    .unwrap()
+                    .copy_from_slice(&frame.bytes()[1..8]);
             }
             Ok(())
         }
@@ -2868,7 +3416,10 @@ mod tests {
             }
             Ok(())
         }
-        fn write_debounce(&mut self, frame: &gk68::live_debounce::DebounceFrame) -> gk68::Result<()> {
+        fn write_debounce(
+            &mut self,
+            frame: &gk68::live_debounce::DebounceFrame,
+        ) -> gk68::Result<()> {
             if self.accepts() {
                 *self.debounce.lock().unwrap() = frame.bytes()[1];
             }
@@ -2905,7 +3456,15 @@ mod tests {
     fn drive(app: &mut App, dev: &Fake, order: Order, at_ask: impl FnMut(&mut App)) {
         let dev = dev.clone();
         drive_with(app, at_ask, move |path, events, answers, tick| {
-            writer::run(|| Ok(dev), order, |_: &str| Ok(path), events, answers, |_| (), tick);
+            writer::run(
+                || Ok(dev),
+                order,
+                |_: &str| Ok(path),
+                events,
+                answers,
+                |_| (),
+                tick,
+            );
         });
     }
 
@@ -2913,7 +3472,16 @@ mod tests {
         let dev = dev.clone();
         let board = app.via_edits.board;
         drive_with(app, at_ask, move |path, events, answers, tick| {
-            writer::run_via(board, || Ok(dev), order, |_: &str| Ok(path), events, answers, |_| (), tick);
+            writer::run_via(
+                board,
+                || Ok(dev),
+                order,
+                |_: &str| Ok(path),
+                events,
+                answers,
+                |_| (),
+                tick,
+            );
         });
     }
 
@@ -2987,7 +3555,9 @@ mod tests {
         let _ = app.update(loaded(dev.main()));
         assert!(app.planned().is_empty());
         click(&mut app, "Undo last change");
-        drive(&mut app, &dev, Order::Restore(backup.clone()), |_| panic!("undo needs no phrase"));
+        drive(&mut app, &dev, Order::Restore(backup.clone()), |_| {
+            panic!("undo needs no phrase")
+        });
         assert_eq!((dev.main(), dev.writes()), (BASE.to_vec(), 2));
         assert!(app.undo.is_empty());
         std::fs::remove_file(backup.path).unwrap();
@@ -2999,7 +3569,10 @@ mod tests {
         let cancel = |app: &mut App| click(app, "Undo now");
         let close = |app: &mut App| {
             let _ = app.update(Message::Close);
-            assert!(app.job.as_ref().unwrap().answered, "must not wait for the timer");
+            assert!(
+                app.job.as_ref().unwrap().answered,
+                "must not wait for the timer"
+            );
         };
         let late = |app: &mut App| {
             let phrase = app.job.as_ref().unwrap().ask.unwrap();
@@ -3007,18 +3580,28 @@ mod tests {
             let _ = app.update(Message::Typed(phrase.into()));
             let _ = app.update(Message::Confirm);
         };
-        let cases: [(&str, fn(&mut App)); 4] =
-            [("time out", time_out), ("cancel", cancel), ("close", close), ("late", late)];
+        let cases: [(&str, fn(&mut App)); 4] = [
+            ("time out", time_out),
+            ("cancel", cancel),
+            ("close", close),
+            ("late", late),
+        ];
         for (name, act) in cases {
             let dev = fake();
             let (mut app, order) = applying();
             drive(&mut app, &dev, order, act);
             assert_eq!((dev.main(), dev.writes()), (BASE.to_vec(), 2), "{name}");
-            let Some(Err(e)) = &app.outcome else { panic!("{name}") };
+            let Some(Err(e)) = &app.outcome else {
+                panic!("{name}")
+            };
             assert!(e.contains("back and verified"), "{name}: {e}");
             assert!(app.undo.is_empty() && app.planned().len() == 1, "{name}");
             // Closing exits instead of reading again.
-            assert_eq!(matches!(app.status, Status::Reading), name != "close", "{name}");
+            assert_eq!(
+                matches!(app.status, Status::Reading),
+                name != "close",
+                "{name}"
+            );
         }
     }
 
@@ -3034,7 +3617,15 @@ mod tests {
             let order = Order::Keys(0, vec![(9, 0x0500)]);
             let (port, path) = (dev.clone(), temp_path());
             let tick = Duration::from_secs(1);
-            writer::run(|| Ok(port), order, |_: &str| Ok(path.clone()), &events, &answers, |_| (), tick);
+            writer::run(
+                || Ok(port),
+                order,
+                |_: &str| Ok(path.clone()),
+                &events,
+                &answers,
+                |_| (),
+                tick,
+            );
             drop(stream);
             std::fs::remove_file(path).unwrap();
             assert_eq!((dev.main(), dev.writes()), (BASE.to_vec(), 2));
@@ -3047,7 +3638,11 @@ mod tests {
         let dir = std::path::PathBuf::from(temp_path()).with_extension("dir");
         std::fs::create_dir(&dir).unwrap();
         for (n, (prefix, path)) in files.iter().enumerate() {
-            std::fs::copy(path, dir.join(format!("{prefix}-{}.json", 1_700_000_000_000 + n))).unwrap();
+            std::fs::copy(
+                path,
+                dir.join(format!("{prefix}-{}.json", 1_700_000_000_000 + n)),
+            )
+            .unwrap();
         }
         if !app.backups.open {
             click(app, "Backups");
@@ -3061,7 +3656,10 @@ mod tests {
     fn earlier(app: &App, dir: &std::path::Path, name: &str) -> Order {
         assert!(app.job.as_ref().unwrap().earlier);
         let path = dir.join(name).to_str().unwrap().into();
-        Order::Earlier(Backup { kind: app.job.as_ref().unwrap().kind, path })
+        Order::Earlier(Backup {
+            kind: app.job.as_ref().unwrap().kind,
+            path,
+        })
     }
 
     fn confirm(app: &mut App) {
@@ -3085,9 +3683,18 @@ mod tests {
         // Not for another profile.
         let mut keys = keys(dev.main());
         (keys.layers[1], keys.profile) = (dev.main(), 1);
-        let board = |keys| Message::Loaded(Ok(Board { keys, lights: Ok(lights(RAIN)), settings: settings() }));
+        let board = |keys| {
+            Message::Loaded(Ok(Board {
+                keys,
+                lights: Ok(lights(RAIN)),
+                settings: settings(),
+            }))
+        };
         let _ = app.update(board(keys));
-        assert!(has(&app, "These are the keys of profile 1. Switch to it first.") && !has(&app, "Restore keys"));
+        assert!(
+            has(&app, "These are the keys of profile 1. Switch to it first.")
+                && !has(&app, "Restore keys")
+        );
         let _ = app.update(Message::Backups(backups::Edit::Restore(Kind::Keys)));
         assert!(app.job.is_none());
         let _ = app.update(loaded(dev.main()));
@@ -3098,12 +3705,25 @@ mod tests {
             let mut asked = 0;
             drive(&mut app, &dev, order, |app| {
                 asked += 1;
-                if keep { confirm(app) } else { click(app, "Undo now") }
+                if keep {
+                    confirm(app)
+                } else {
+                    click(app, "Undo now")
+                }
             });
-            assert_eq!((asked, dev.main()[9] == BASE[9], app.undo.len()), (1, keep, usize::from(keep)));
+            assert_eq!(
+                (asked, dev.main()[9] == BASE[9], app.undo.len()),
+                (1, keep, usize::from(keep))
+            );
             let _ = app.update(loaded(dev.main()));
         }
-        assert!(has(&app, "Same as now") && has(&app, "Done. The backup is on the keyboard again and verified."));
+        assert!(
+            has(&app, "Same as now")
+                && has(
+                    &app,
+                    "Done. The backup is on the keyboard again and verified."
+                )
+        );
         // What it replaced was saved, too.
         let second = app.undo[0].clone();
         click(&mut app, "Undo last change");
@@ -3121,25 +3741,52 @@ mod tests {
         let mut app = ready();
         let theme = Box::new(app.themes[0].as_ref().unwrap().picture());
         let orders = [
-            ("keymap", Order::Fn(FN_WIN, vec![(9, 0x0500)]), "Restore Fn combos"),
+            (
+                "keymap",
+                Order::Fn(FN_WIN, vec![(9, 0x0500)]),
+                "Restore Fn combos",
+            ),
             ("debounce", Order::Debounce(3), "Restore this"),
             ("option", Order::Option(Change::Mac(true)), "Restore this"),
-            ("switch-all", Order::Switches(Switches::Mechanical), "Restore this"),
-            ("rgb", Order::Lights(["--mode", "steady"].map(String::from).into()), "Restore this"),
+            (
+                "switch-all",
+                Order::Switches(Switches::Mechanical),
+                "Restore this",
+            ),
+            (
+                "rgb",
+                Order::Lights(["--mode", "steady"].map(String::from).into()),
+                "Restore this",
+            ),
             ("theme", Order::Theme(theme, 4), "Restore this"),
         ];
         let read = |app: &mut App| {
             let dev = &mut dev.clone();
-            let board = Board { keys: read_keys(dev).unwrap(), lights: Ok(read_lights(dev).unwrap()), settings: settings::read(dev) };
+            let board = Board {
+                keys: read_keys(dev).unwrap(),
+                lights: Ok(read_lights(dev).unwrap()),
+                settings: settings::read(dev),
+            };
             let _ = app.update(Message::Loaded(Ok(board)));
         };
         for (prefix, order, button) in orders {
             read(&mut app);
-            let Status::Ready(Board { keys, lights, settings }) = &app.status else { panic!() };
+            let Status::Ready(Board {
+                keys,
+                lights,
+                settings,
+            }) = &app.status
+            else {
+                panic!()
+            };
             let before = format!("{keys:?}{lights:?}{settings:?}");
             let _ = app.write(order.clone());
             drive(&mut app, &dev, order, confirm);
-            assert!(matches!(app.outcome, Some(Ok(_))), "{prefix}: {:?}", app.outcome);
+            assert!(
+                matches!(app.outcome, Some(Ok(_))),
+                "{prefix}: {:?}",
+                app.outcome
+            );
             read(&mut app);
             let path = app.undo.pop().unwrap().path;
             let dir = list_backups(&mut app, &[(prefix, &path)]);
@@ -3147,10 +3794,25 @@ mod tests {
             click(&mut app, button);
             let order = earlier(&app, &dir, &format!("{prefix}-1700000000000.json"));
             drive(&mut app, &dev, order, confirm);
-            assert!(matches!(app.outcome, Some(Ok(_))) && app.undo.len() == 1, "{prefix}: {:?}", app.outcome);
+            assert!(
+                matches!(app.outcome, Some(Ok(_))) && app.undo.len() == 1,
+                "{prefix}: {:?}",
+                app.outcome
+            );
             read(&mut app);
-            let Status::Ready(Board { keys, lights, settings }) = &app.status else { panic!() };
-            assert_eq!(format!("{keys:?}{lights:?}{settings:?}"), before, "{prefix}");
+            let Status::Ready(Board {
+                keys,
+                lights,
+                settings,
+            }) = &app.status
+            else {
+                panic!()
+            };
+            assert_eq!(
+                format!("{keys:?}{lights:?}{settings:?}"),
+                before,
+                "{prefix}"
+            );
             for path in [path, app.undo.pop().unwrap().path] {
                 std::fs::remove_file(path).unwrap();
             }
@@ -3170,8 +3832,13 @@ mod tests {
         drive_via(&mut app, &dev, order, confirm);
         let _ = app.update(Message::ViaLoaded(Ok(dev.state())));
         let path = app.undo.pop().unwrap().path;
-        let (memory, old, new) = (std::path::PathBuf::from(temp_path()), temp_path(), Layer::default());
-        let layer = serde_json::json!({"keys": {"Caps": "macro:m"}, "macros": {"m": {"type": "secret"}}});
+        let (memory, old, new) = (
+            std::path::PathBuf::from(temp_path()),
+            temp_path(),
+            Layer::default(),
+        );
+        let layer =
+            serde_json::json!({"keys": {"Caps": "macro:m"}, "macros": {"m": {"type": "secret"}}});
         std::fs::write(&old, layer.to_string()).unwrap();
         // Only those of the keyboard on display are listed.
         let dir = list_backups(&mut app, &[("if68", &path), ("gk64", &old)]);
@@ -3187,7 +3854,10 @@ mod tests {
         plug(&mut app, &[Keyboard::Gk64]);
         let _ = app.update(gk64_state(Some(new)));
         click(&mut app, "Show");
-        assert!(ui(&app).find("Caps Lock: Built-in  →  Macro: m").is_ok() && ui(&app).find("Macro m: comes back").is_ok());
+        assert!(
+            ui(&app).find("Caps Lock: Built-in  →  Macro: m").is_ok()
+                && ui(&app).find("Macro m: comes back").is_ok()
+        );
         click(&mut app, "Restore this");
         let order = earlier(&app, &dir, "gk64-1700000000001.json");
         drive_gk64(&mut app, &FakeGk64::default(), &memory, order, confirm);
@@ -3202,7 +3872,10 @@ mod tests {
 
     #[test]
     fn a_failed_undo_stays_open_and_offers_the_backup() {
-        let dev = Fake { accept: 1, ..fake() };
+        let dev = Fake {
+            accept: 1,
+            ..fake()
+        };
         let (mut app, order) = applying();
         drive(&mut app, &dev, order, |app| {
             let _ = app.update(Message::Close);
@@ -3213,7 +3886,10 @@ mod tests {
         // Still offered when the keyboard cannot be read.
         let _ = app.update(Message::Loaded(Err("gone".into())));
         click(&mut app, "Undo last change");
-        let dev = Fake { accept: usize::MAX, ..dev };
+        let dev = Fake {
+            accept: usize::MAX,
+            ..dev
+        };
         drive(&mut app, &dev, Order::Restore(backup.clone()), |_| panic!());
         assert_eq!(dev.main(), BASE);
         std::fs::remove_file(backup.path).unwrap();
@@ -3254,17 +3930,29 @@ mod tests {
         let dev = fake();
         let mut app = ready();
         click(&mut app, "Lighting");
-        assert!(ui(&app).find("Apply lighting").is_err(), "nothing picked yet");
+        assert!(
+            ui(&app).find("Apply lighting").is_err(),
+            "nothing picked yet"
+        );
         click(&mut app, "steady");
         click(&mut app, "Purple");
         pick(&mut app, Pick::Brightness(3));
         let args = app.draft.args(&lights(RAIN));
-        assert_eq!(args, ["--mode", "steady", "--brightness", "3", "--color", "7850DC"]);
+        assert_eq!(
+            args,
+            ["--mode", "steady", "--brightness", "3", "--color", "7850DC"]
+        );
         click(&mut app, "Apply lighting");
-        drive(&mut app, &dev, Order::Lights(args), |_| panic!("no phrase for lighting"));
+        drive(&mut app, &dev, Order::Lights(args), |_| {
+            panic!("no phrase for lighting")
+        });
         let steady = *dev.rgb.lock().unwrap();
         assert_eq!((steady[0], steady[2], steady[3]), (1, 3, 7));
-        assert_eq!(app.draft.args(&lights(steady)), ["--mode", "steady"], "form starts afresh");
+        assert_eq!(
+            app.draft.args(&lights(steady)),
+            ["--mode", "steady"],
+            "form starts afresh"
+        );
         // Only the lighting is read again, so the window is ready at once.
         assert_eq!(app.lights().unwrap().values, steady);
         assert!(ui(&app).find("This is what the board shows now.").is_ok());
@@ -3273,8 +3961,16 @@ mod tests {
         let picture = app.picked_theme().unwrap().picture();
         click(&mut app, "Apply theme");
         let level = app.draft.level(&lights(steady));
-        drive(&mut app, &dev, Order::Theme(Box::new(picture), level), |_| panic!());
-        assert_eq!(*dev.rgb.lock().unwrap(), [13, steady[1], 3, 0x40, 0, 200, 200]);
+        drive(
+            &mut app,
+            &dev,
+            Order::Theme(Box::new(picture), level),
+            |_| panic!(),
+        );
+        assert_eq!(
+            *dev.rgb.lock().unwrap(),
+            [13, steady[1], 3, 0x40, 0, 200, 200]
+        );
         assert_eq!(dev.pictures.lock().unwrap()[4], picture);
         assert_eq!(app.undo.len(), 2);
 
@@ -3323,16 +4019,26 @@ mod tests {
         let before = dev.options.lock().unwrap().clone();
         for (label, change, op, at, value) in [
             ("Mac", Change::Mac(true), 0x89, 1, 1),
-            ("60 min", Change::Sleep(gk68::live_options::Timer::BluetoothDeep, 60), 0x91, 13, 14),
+            (
+                "60 min",
+                Change::Sleep(gk68::live_options::Timer::BluetoothDeep, 60),
+                0x91,
+                13,
+                14,
+            ),
         ] {
             click(&mut app, label);
             assert_eq!(app.option, Some(change));
             click(&mut app, "Apply setting");
             assert_eq!(app.job.as_ref().unwrap().kind, Kind::Option);
-            drive(&mut app, &dev, Order::Option(change), |_| panic!("no phrase"));
+            drive(&mut app, &dev, Order::Option(change), |_| {
+                panic!("no phrase")
+            });
             assert_eq!(dev.options.lock().unwrap()[&op][at], value);
             // Shown from a fresh read, with nothing left to apply.
-            let Status::Ready(board) = &app.status else { panic!() };
+            let Status::Ready(board) = &app.status else {
+                panic!()
+            };
             assert!(board.settings.options.as_ref().unwrap().has(change) && app.option.is_none());
             let backup = app.undo[0].clone();
             click(&mut app, "Undo last change");
@@ -3362,14 +4068,27 @@ mod tests {
     fn a_setting_that_does_not_fit_says_why() {
         let mut app = ready();
         let _ = app.update(Message::Show(View::Settings));
-        let _ = app.update(Message::PickOption(Change::parse("sleep-bluetooth", "30").unwrap()));
-        assert!(ui(&app).find("Bluetooth deep sleep cannot come before Bluetooth sleep").is_ok());
+        let _ = app.update(Message::PickOption(
+            Change::parse("sleep-bluetooth", "30").unwrap(),
+        ));
+        assert!(
+            ui(&app)
+                .find("Bluetooth deep sleep cannot come before Bluetooth sleep")
+                .is_ok()
+        );
         assert!(ui(&app).find("Apply setting").is_err());
     }
 
     #[test]
     fn switch_types_need_the_phrase_and_undo() {
-        let count = |dev: &Fake| dev.types.lock().unwrap().iter().filter(|&&t| t == 7).count();
+        let count = |dev: &Fake| {
+            dev.types
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|&&t| t == 7)
+                .count()
+        };
         let (mut app, dev) = (ready(), fake());
         if let Status::Ready(board) = &mut app.status {
             board.settings.switches = Ok(Switches::Magnetic);
@@ -3392,7 +4111,9 @@ mod tests {
         assert!(ui(&app).find("All keys are set to mechanical.").is_ok());
         let backup = app.undo[0].clone();
         click(&mut app, "Undo last change");
-        drive(&mut app, &dev, Order::Restore(backup.clone()), |_| panic!("magnetic needs no phrase"));
+        drive(&mut app, &dev, Order::Restore(backup.clone()), |_| {
+            panic!("magnetic needs no phrase")
+        });
         assert_eq!(count(&dev), 0);
         std::fs::remove_file(backup.path).unwrap();
     }
@@ -3400,11 +4121,22 @@ mod tests {
     #[test]
     fn a_failed_switch_reset_can_still_be_undone() {
         // Nothing is accepted, so the types on the board are in doubt.
-        let (mut app, dev) = (ready(), Fake { accept: 0, ..fake() });
+        let (mut app, dev) = (
+            ready(),
+            Fake {
+                accept: 0,
+                ..fake()
+            },
+        );
         dev.types.lock().unwrap()[..67].fill(7);
         let _ = app.update(Message::Show(View::Settings));
         click(&mut app, "Set all to magnetic");
-        drive(&mut app, &dev, Order::Switches(Switches::Magnetic), |_| panic!());
+        drive(
+            &mut app,
+            &dev,
+            Order::Switches(Switches::Magnetic),
+            |_| panic!(),
+        );
         assert!(matches!(&app.outcome, Some(Err(e)) if e.contains(RESET_FAILED)));
         assert_eq!(app.undo.len(), 1);
         std::fs::remove_file(&app.undo[0].path).unwrap();
@@ -3421,11 +4153,23 @@ mod tests {
             };
         }
         let _ = app.update(Message::Show(View::Settings));
-        assert!(ui(&app).find("This cannot be changed here: odd reply").is_ok());
+        assert!(
+            ui(&app)
+                .find("This cannot be changed here: odd reply")
+                .is_ok()
+        );
         assert!(ui(&app).find("8").is_err());
-        assert!(ui(&app).find("This cannot be changed here: odd option").is_ok());
+        assert!(
+            ui(&app)
+                .find("This cannot be changed here: odd option")
+                .is_ok()
+        );
         assert!(ui(&app).find("8000 Hz").is_err());
-        assert!(ui(&app).find("The keys do not all have the same type.").is_ok());
+        assert!(
+            ui(&app)
+                .find("The keys do not all have the same type.")
+                .is_ok()
+        );
     }
 
     #[test]
@@ -3448,10 +4192,15 @@ mod tests {
         click(&mut app, "Replace all 17");
         assert_eq!(app.job.as_ref().unwrap().kind, Kind::Paint);
         let dev = fake();
-        drive(&mut app, &dev, Order::Paint(Paint::CyberPastel), |_| panic!("no phrase"));
+        drive(&mut app, &dev, Order::Paint(Paint::CyberPastel), |_| {
+            panic!("no phrase")
+        });
         assert_eq!(dev.writes(), 17);
         let orchid = [6, 2, 4, 7, 0xff, 0x53, 0xf3];
-        assert_eq!((*dev.rgb.lock().unwrap(), app.lights().unwrap().values), (orchid, orchid));
+        assert_eq!(
+            (*dev.rgb.lock().unwrap(), app.lights().unwrap().values),
+            (orchid, orchid)
+        );
         let backup = app.undo[0].clone();
         click(&mut app, "Undo last change");
         drive(&mut app, &dev, Order::Restore(backup.clone()), |_| panic!());
@@ -3461,7 +4210,10 @@ mod tests {
 
     #[test]
     fn a_failed_lighting_write_shows_the_truth_and_keeps_its_backup() {
-        let dev = Fake { accept: 0, ..fake() };
+        let dev = Fake {
+            accept: 0,
+            ..fake()
+        };
         let mut app = ready();
         pick(&mut app, Pick::Brightness(1));
         let args = app.draft.args(&lights(RAIN));
@@ -3486,7 +4238,8 @@ mod tests {
                 draft.pick(Pick::Color("7850DC".into()), &now);
                 draft.pick(Pick::Mode(mode), &now);
                 let args = draft.args(&now);
-                now.would_change(&args).unwrap_or_else(|e| panic!("{start:?} {args:?}: {e}"));
+                now.would_change(&args)
+                    .unwrap_or_else(|e| panic!("{start:?} {args:?}: {e}"));
                 assert!(mode.id == 0 || draft.level(&now) > 0);
                 for option in 0..mode.options {
                     draft.pick(Pick::Variant(option), &now);
@@ -3509,7 +4262,11 @@ mod tests {
         assert!(ui(&app).find("Apply theme").is_err());
         // Lighting this tool does not know leaves the keys usable.
         let keys = keys(BASE.to_vec());
-        let _ = app.update(Message::Loaded(Ok(Board { keys, lights: Err("mode 22".into()), settings: settings() })));
+        let _ = app.update(Message::Loaded(Ok(Board {
+            keys,
+            lights: Err("mode 22".into()),
+            settings: settings(),
+        })));
         for message in [Message::ApplyTheme, Message::ApplyLights] {
             let _ = app.update(message);
             assert!(app.job.is_none());
@@ -3539,11 +4296,20 @@ mod tests {
     #[ignore]
     fn live_read() {
         let start = std::time::Instant::now();
-        let Board { keys, lights, settings } = read_board().unwrap();
+        let Board {
+            keys,
+            lights,
+            settings,
+        } = read_board().unwrap();
         println!("{:.1?} {lights:?}\n{settings:?}", start.elapsed());
         for (i, (&now, &factory)) in keys.fn_win.iter().zip(&WIN).enumerate() {
             if now != factory {
-                println!("Fn+{}: {} -> {}", position(i), binding(factory), binding(now));
+                println!(
+                    "Fn+{}: {} -> {}",
+                    position(i),
+                    binding(factory),
+                    binding(now)
+                );
             }
         }
         for (i, (&now, &factory)) in keys.main().iter().zip(&BASE).enumerate() {
@@ -3579,7 +4345,9 @@ mod tests {
                 start.elapsed().as_secs_f64() * 1000.0
             });
             let draw = median(draw.collect());
-            println!("{view:?}: build {build:.2} ms, with layout {layout:.2} ms, full draw {draw:.1} ms");
+            println!(
+                "{view:?}: build {build:.2} ms, with layout {layout:.2} ms, full draw {draw:.1} ms"
+            );
         }
     }
 
@@ -3599,7 +4367,11 @@ mod tests {
         (app.tray, app.explaining) = (true, true);
         draw(&app, "tray");
         app.explaining = false;
-        for edit in [live::Edit::Open, live::Edit::App(gk68_live::Kind::Alerts, "Signal".into()), live::Edit::Turn(gk68_live::Kind::Alerts, Some(live::Mode::Alerts))] {
+        for edit in [
+            live::Edit::Open,
+            live::Edit::App(gk68_live::Kind::Alerts, "Signal".into()),
+            live::Edit::Turn(gk68_live::Kind::Alerts, Some(live::Mode::Alerts)),
+        ] {
             let _ = app.update(Message::Live(edit));
         }
         draw(&app, "live");
@@ -3611,12 +4383,17 @@ mod tests {
         let mut state = via_state();
         (state.layers[0][26], state.layers[2][26]) = (0x13, 0x7e10);
         let _ = app.update(Message::ViaLoaded(Ok(state)));
-        for edit in [live::Edit::Turn(gk68_live::Kind::Screen, Some(live::Mode::Page)), live::Edit::Agree] {
+        for edit in [
+            live::Edit::Turn(gk68_live::Kind::Screen, Some(live::Mode::Page)),
+            live::Edit::Agree,
+        ] {
             let _ = app.update(Message::Live(edit));
         }
         draw(&app, "live-guide");
         let _ = app.update(Message::Live(live::Edit::GotIt));
-        let _ = app.update(Message::Report(report::Edit::Seen(vec![lookalike("Other 68")])));
+        let _ = app.update(Message::Report(report::Edit::Seen(vec![lookalike(
+            "Other 68",
+        )])));
         draw(&app, "offer");
         let _ = app.update(Message::Report(report::Edit::Open));
         let _ = app.update(Message::Report(report::Edit::Ask));
@@ -3632,16 +4409,24 @@ mod tests {
         draw(&app, "first-change");
         app.accepted = Keyboard::ALL.into();
         app.live.open = true;
-        let _ = app.update(Message::Live(live::Edit::Turn(gk68_live::Kind::Screen, None)));
+        let _ = app.update(Message::Live(live::Edit::Turn(
+            gk68_live::Kind::Screen,
+            None,
+        )));
         let _ = app.update(Message::Live(live::Edit::Open));
         plug(&mut app, &[Keyboard::If68]);
-        let _ = app.update(Message::ViaLoaded(via::read(&gk68::if68::IF68).or_else(|_| Ok(via_state()))));
+        let _ = app.update(Message::ViaLoaded(
+            via::read(&gk68::if68::IF68).or_else(|_| Ok(via_state())),
+        ));
         for (n, name) in ["if68", "if68-mac", "if68-fn"].iter().enumerate() {
             let _ = app.update(Message::ShowLayer(n));
             let _ = app.update(Message::SelectPlace(via::Place::Key((1, 5))));
             draw(&app, name);
         }
-        for (place, code) in [(via::Place::Key((2, 0)), 0x29), (via::Place::Turn { clockwise: true }, 0xae)] {
+        for (place, code) in [
+            (via::Place::Key((2, 0)), 0x29),
+            (via::Place::Turn { clockwise: true }, 0xae),
+        ] {
             assign(&mut app, 0, place, code);
         }
         draw(&app, "if68-plan");
@@ -3650,7 +4435,9 @@ mod tests {
         edit(&mut app, via::Edit::ShowLighting);
         draw(&app, "if68-light");
         plug(&mut app, &[Keyboard::Ut472]);
-        let _ = app.update(Message::ViaLoaded(via::read(&gk68::ut472::UT472).or_else(|_| Ok(ut472_state()))));
+        let _ = app.update(Message::ViaLoaded(
+            via::read(&gk68::ut472::UT472).or_else(|_| Ok(ut472_state())),
+        ));
         draw(&app, "ut472");
         let _ = app.update(Message::ShowLayer(1));
         let _ = app.update(Message::SelectPlace(via::Place::Key((3, 0))));
@@ -3667,13 +4454,23 @@ mod tests {
         let _ = app.update(Message::Seen(vec![Keyboard::Gk64, Keyboard::If68]));
         draw(&app, "two");
         for (name, size) in [("small", (800.0, 600.0)), ("large", (2560.0, 1400.0))] {
-            let shot = Simulator::with_size(iced::Settings::default(), size, app.view()).snapshot(&cyberpastel());
-            assert!(shot.unwrap().matches_image(format!("{dir}/{name}.png")).unwrap());
+            let shot = Simulator::with_size(iced::Settings::default(), size, app.view())
+                .snapshot(&cyberpastel());
+            assert!(
+                shot.unwrap()
+                    .matches_image(format!("{dir}/{name}.png"))
+                    .unwrap()
+            );
         }
         let _ = app.update(Message::Gk64(gk64::Edit::Load(0)));
         let _ = app.update(Message::Gk64(gk64::Edit::Select(CAPS)));
         draw(&app, "gk64-plan");
-        for (tab, name) in [(gk64::Tab::Combos, "fn"), (gk64::Tab::Macros, "macros"), (gk64::Tab::Lighting, "light"), (gk64::Tab::Wear, "wear")] {
+        for (tab, name) in [
+            (gk64::Tab::Combos, "fn"),
+            (gk64::Tab::Macros, "macros"),
+            (gk64::Tab::Lighting, "light"),
+            (gk64::Tab::Wear, "wear"),
+        ] {
             let _ = app.update(Message::Gk64(gk64::Edit::Show(tab)));
             let _ = app.update(Message::Gk64(gk64::Edit::Theme(0)));
             draw(&app, &format!("gk64-{name}"));
@@ -3683,17 +4480,27 @@ mod tests {
         (main[86], main[87], main[88]) = (0x4a00, 0x4d00, 0x4c00);
         let _ = app.update(loaded(main));
         let _ = app.update(Message::Show(View::FnWin));
-        for (i, value) in [(87, 0x0d02_0100), (88, 0x0d02_0200), (83, 0x4e00), (82, 0x4b00)] {
+        for (i, value) in [
+            (87, 0x0d02_0100),
+            (88, 0x0d02_0200),
+            (83, 0x4e00),
+            (82, 0x4b00),
+        ] {
             let _ = app.update(Message::Select(i));
             let _ = app.update(Message::Assign(Choice(value)));
         }
         draw(&app, "fn");
         let _ = app.update(Message::Show(View::Main));
         let _ = app.update(Message::Apply);
-        for line in ["Reading all keymaps twice", "Knob press     Mute -> Play/pause"] {
+        for line in [
+            "Reading all keymaps twice",
+            "Knob press     Mute -> Play/pause",
+        ] {
             let _ = app.update(Message::Writer(Event::Line(line.into())));
         }
-        let _ = app.update(Message::Writer(Event::Saved("/home/you/.local/state/gk68/keymap-1.json".into())));
+        let _ = app.update(Message::Writer(Event::Saved(
+            "/home/you/.local/state/gk68/keymap-1.json".into(),
+        )));
         let _ = app.update(Message::Writer(Event::Ask("quick brown fox")));
         draw(&app, "confirm");
         let _ = app.update(Message::Writer(Event::Done(Ok(()))));
@@ -3717,16 +4524,26 @@ mod tests {
         for (prefix, order) in [
             ("keymap", Order::Keys(0, vec![(9, 0x0500), (CAPS, 0x2900)])),
             ("debounce", Order::Debounce(3)),
-            ("rgb", Order::Lights(["--mode", "steady"].map(String::from).into())),
+            (
+                "rgb",
+                Order::Lights(["--mode", "steady"].map(String::from).into()),
+            ),
         ] {
             let _ = app.write(order.clone());
             drive(&mut app, &dev, order, confirm);
             files.push((prefix, app.undo.pop().unwrap().path));
         }
         let _ = app.update(loaded(dev.main()));
-        let files: Vec<_> = files.iter().map(|(prefix, path)| (*prefix, path.as_str())).collect();
+        let files: Vec<_> = files
+            .iter()
+            .map(|(prefix, path)| (*prefix, path.as_str()))
+            .collect();
         let folder = list_backups(&mut app, &files);
-        let path = folder.join("keymap-1700000000000.json").to_str().unwrap().to_string();
+        let path = folder
+            .join("keymap-1700000000000.json")
+            .to_str()
+            .unwrap()
+            .to_string();
         let _ = app.update(Message::Backups(backups::Edit::Pick(path)));
         draw(&app, "backups");
         app.untested = vec![Keyboard::Gk68];

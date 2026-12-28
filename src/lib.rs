@@ -120,7 +120,13 @@ impl Drop for Device {
 
 fn packet(header: [u8; 5]) -> Result<[u8; 65]> {
     match header {
-        [0x80 | 0x83..=0x89 | 0x8f | 0x91 | 0x94 | 0x97 | 0xe6, 0, 0, 0, 0]
+        [
+            0x80 | 0x83..=0x89 | 0x8f | 0x91 | 0x94 | 0x97 | 0xe6,
+            0,
+            0,
+            0,
+            0,
+        ]
         | [0x8b, 0..=49, 0..=3, 0, 0]
         | [0x8c, 0..=4, 255, 0..=5, 0]
         | [0xe5, 0..=4 | 6, 1, 0..=3, 0]
@@ -143,7 +149,9 @@ impl Device {
         // The path remains NUL-terminated for the duration of the call.
         let ptr = unsafe { hid_open_path(path.as_ptr()) };
         if ptr.is_null() {
-            return Err(io::Error::other("Cannot open the keyboard. Is access allowed? See the README"));
+            return Err(io::Error::other(
+                "Cannot open the keyboard. Is access allowed? See the README",
+            ));
         }
         let dev = Self::with(ptr, turn, boards::Pass::to(&GK68, &found.1));
         if &discover()? != found {
@@ -153,7 +161,12 @@ impl Device {
     }
 
     fn with(ptr: *mut c_void, turn: fs::File, pass: boards::Pass) -> Self {
-        Self { ptr, _turn: turn, pass, said: Cell::new(None) }
+        Self {
+            ptr,
+            _turn: turn,
+            pass,
+            said: Cell::new(None),
+        }
     }
 
     pub fn query(&self, header: [u8; 5]) -> Result<Page> {
@@ -166,7 +179,8 @@ impl Device {
             return Err(io::Error::other("Feature request failed"));
         }
         std::thread::sleep(delay);
-        if unsafe { hid_get_feature_report(self.ptr, reply.as_mut_ptr(), 65) } != 65 || reply[0] != 0
+        if unsafe { hid_get_feature_report(self.ptr, reply.as_mut_ptr(), 65) } != 65
+            || reply[0] != 0
         {
             return Err(io::Error::other("Invalid feature reply"));
         }
@@ -251,9 +265,12 @@ pub(crate) fn numbers(page: &Page) -> Option<(u32, u32)> {
 
 /// Only for versions in keyboards.json.
 pub fn identity(page: Page) -> Result<Value> {
-    let (model, firmware) = numbers(&page).ok_or_else(|| io::Error::other("The keyboard did not tell its model"))?;
+    let (model, firmware) =
+        numbers(&page).ok_or_else(|| io::Error::other("The keyboard did not tell its model"))?;
     if !boards::has(&GK68, model, firmware) {
-        return Err(io::Error::other(format!("Unexpected model {model} with firmware {firmware:04x}")));
+        return Err(io::Error::other(format!(
+            "Unexpected model {model} with firmware {firmware:04x}"
+        )));
     }
     Ok(json!({"model_id":model,"usb_version":firmware,"identity_payload":hex(&page)}))
 }
@@ -289,7 +306,9 @@ pub fn save(path: &str, data: &Value) -> Result<()> {
 
 /// Where people put their own themes and layers, and settings are kept. May not exist.
 pub fn config_dir() -> Option<PathBuf> {
-    let base = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).filter(|dir| dir.is_absolute());
+    let base = std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .filter(|dir| dir.is_absolute());
     let base = base.or_else(|| std::env::home_dir().map(|home| home.join(".config")))?;
     Some(base.join("gk68"))
 }
@@ -312,7 +331,12 @@ pub fn state_dir() -> Result<PathBuf> {
 /// Acquire the advisory lock until the returned file is dropped. The holder
 /// can detect a waiting client with `waits`. Browser configurators ignore this lock.
 fn take_turn(path: &std::path::Path, wait: Duration) -> Result<fs::File> {
-    let file = OpenOptions::new().write(true).create(true).truncate(false).mode(0o600).open(path)?;
+    let file = OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(0o600)
+        .open(path)?;
     let end = std::time::Instant::now() + wait;
     let mut sign = None;
     loop {
@@ -320,7 +344,9 @@ fn take_turn(path: &std::path::Path, wait: Duration) -> Result<fs::File> {
             Ok(()) => return Ok(file),
             Err(fs::TryLockError::Error(e)) => return Err(e),
             Err(fs::TryLockError::WouldBlock) if std::time::Instant::now() >= end => {
-                return Err(io::Error::other("Another gk68 program is using the keyboard"));
+                return Err(io::Error::other(
+                    "Another gk68 program is using the keyboard",
+                ));
             }
             Err(fs::TryLockError::WouldBlock) => {
                 if sign.is_none() {
@@ -356,20 +382,30 @@ pub fn alert_file() -> Result<PathBuf> {
 }
 
 fn claim(path: &std::path::Path) -> Result<fs::File> {
-    let file = OpenOptions::new().write(true).create(true).truncate(false).mode(0o600).open(path)?;
+    let file = OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(0o600)
+        .open(path)?;
     match file.try_lock() {
         Ok(()) => Ok(file),
         Err(fs::TryLockError::Error(e)) => Err(e),
-        Err(fs::TryLockError::WouldBlock) => {
-            Err(io::Error::other("Another program shows something there already, such as an old gk68-notify. Stop it first"))
-        }
+        Err(fs::TryLockError::WouldBlock) => Err(io::Error::other(
+            "Another program shows something there already, such as an old gk68-notify. Stop it first",
+        )),
     }
 }
 
 /// Everyone who waits for a turn holds a lock on this file.
 fn open_sign(path: &std::path::Path) -> Result<fs::File> {
     let path = path.with_extension("want");
-    OpenOptions::new().write(true).create(true).truncate(false).mode(0o600).open(path)
+    OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(0o600)
+        .open(path)
 }
 
 fn waits(path: &std::path::Path) -> bool {
@@ -399,14 +435,19 @@ pub fn load(path: &str) -> Result<snapshot::Snapshot> {
 
 #[cfg(test)]
 mod tests {
-    use crate::snapshot::capture;
     use super::*;
+    use crate::snapshot::capture;
 
     #[test]
     fn only_one_shows_things() {
         let path = std::env::temp_dir().join(format!("gk68-page-{}", std::process::id()));
         let first = claim(&path).unwrap();
-        assert!(claim(&path).unwrap_err().to_string().contains("Stop it first"));
+        assert!(
+            claim(&path)
+                .unwrap_err()
+                .to_string()
+                .contains("Stop it first")
+        );
         drop(first);
         assert!(claim(&path).is_ok());
         fs::remove_file(path).unwrap();
@@ -419,7 +460,8 @@ mod tests {
         assert!(take_turn(&path, Duration::from_millis(60)).is_err());
         let other = path.clone();
         assert!(!waits(&path), "nobody waits any more");
-        let waiting = std::thread::spawn(move || take_turn(&other, Duration::from_secs(10)).is_ok());
+        let waiting =
+            std::thread::spawn(move || take_turn(&other, Duration::from_secs(10)).is_ok());
         let end = std::time::Instant::now() + Duration::from_secs(5);
         while !waits(&path) {
             assert!(std::time::Instant::now() < end, "the wait cannot be seen");
@@ -455,7 +497,12 @@ mod tests {
         page[..2].copy_from_slice(&[0, 1]);
         assert!(dynamic_light(&page).unwrap().starts_with("unexpected"));
         // The matching setter and the color stream stay blocked.
-        for bad in [[0x14, 0, 0, 0, 0], [0x14, 1, 0, 0, 0], [0x0f, 1, 0, 56, 1], [0x94, 1, 0, 0, 0]] {
+        for bad in [
+            [0x14, 0, 0, 0, 0],
+            [0x14, 1, 0, 0, 0],
+            [0x0f, 1, 0, 56, 1],
+            [0x94, 1, 0, 0, 0],
+        ] {
             assert!(packet(bad).is_err());
         }
     }

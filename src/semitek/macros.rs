@@ -36,7 +36,11 @@ fn character(c: char) -> Option<Press> {
     const PLAIN: &str = "\n\u{1b}\u{8}\t -=[]\\\u{0};'`,./";
     const SHIFTED: &str = "!@#$%^&*()";
     const UPPER: &str = "_+{}|\u{0}:\"~<>?";
-    let at = |list: &str| list.chars().position(|other| other == c && c != '\0').map(|n| n as u8);
+    let at = |list: &str| {
+        list.chars()
+            .position(|other| other == c && c != '\0')
+            .map(|n| n as u8)
+    };
     match c {
         'a'..='z' => Some((c as u8 - b'a' + 4, 0)),
         'A'..='Z' => Some((c as u8 - b'A' + 4, SHIFT)),
@@ -70,8 +74,10 @@ fn presses(name: &str, what: &Value) -> Result<Vec<Press>> {
     let all = what.as_object().filter(|w| w.len() == 1).ok_or_else(form)?;
     let out: Vec<_> = if let Some(text) = all.get("type").and_then(Value::as_str) {
         let each = text.chars().enumerate();
-        each.map(|(n, c)| character(c).ok_or_else(|| bad(format!("character {} is not on a US keyboard", n + 1))))
-            .collect::<Result<_>>()?
+        each.map(|(n, c)| {
+            character(c).ok_or_else(|| bad(format!("character {} is not on a US keyboard", n + 1)))
+        })
+        .collect::<Result<_>>()?
     } else if let Some(steps) = all.get("press").and_then(Value::as_array) {
         let each = steps.iter().enumerate();
         each.map(|(n, step)| {
@@ -83,7 +89,11 @@ fn presses(name: &str, what: &Value) -> Result<Vec<Press>> {
         return Err(form());
     };
     if out.is_empty() || out.len() * 2 > ACTIONS {
-        return Err(bad(format!("must have 1 to {} key presses, not {}", ACTIONS / 2, out.len())));
+        return Err(bad(format!(
+            "must have 1 to {} key presses, not {}",
+            ACTIONS / 2,
+            out.len()
+        )));
     }
     Ok(out)
 }
@@ -110,11 +120,16 @@ fn image(id: usize, presses: &[Press]) -> Vec<u8> {
 /// All macros. The number of each is its place here.
 pub(super) fn all(named: &[(&String, &Value)]) -> Result<Vec<Vec<Press>>> {
     let each = named.iter().enumerate();
-    each.map(|(id, (name, what))| play(id).and_then(|_| presses(name, what))).collect()
+    each.map(|(id, (name, what))| play(id).and_then(|_| presses(name, what)))
+        .collect()
 }
 
 pub(super) fn table(macros: &[Vec<Press>]) -> Vec<u8> {
-    macros.iter().enumerate().flat_map(|(id, presses)| image(id, presses)).collect()
+    macros
+        .iter()
+        .enumerate()
+        .flat_map(|(id, presses)| image(id, presses))
+        .collect()
 }
 
 #[cfg(test)]
@@ -125,17 +140,44 @@ mod tests {
     #[test]
     fn characters_of_a_us_keyboard() {
         let all = [
-            ('a', 0x04, 0), ('Z', 0x1d, 2), ('1', 0x1e, 0), ('0', 0x27, 0), ('!', 0x1e, 2), (')', 0x27, 2),
-            ('\n', 0x28, 0), ('\t', 0x2b, 0), (' ', 0x2c, 0), ('-', 0x2d, 0), ('=', 0x2e, 0), ('_', 0x2d, 2),
-            ('+', 0x2e, 2), ('[', 0x2f, 0), ('}', 0x30, 2), ('\\', 0x31, 0), ('|', 0x31, 2), (';', 0x33, 0),
-            (':', 0x33, 2), ('\'', 0x34, 0), ('"', 0x34, 2), ('`', 0x35, 0), ('~', 0x35, 2), (',', 0x36, 0),
-            ('<', 0x36, 2), ('.', 0x37, 0), ('/', 0x38, 0), ('?', 0x38, 2),
+            ('a', 0x04, 0),
+            ('Z', 0x1d, 2),
+            ('1', 0x1e, 0),
+            ('0', 0x27, 0),
+            ('!', 0x1e, 2),
+            (')', 0x27, 2),
+            ('\n', 0x28, 0),
+            ('\t', 0x2b, 0),
+            (' ', 0x2c, 0),
+            ('-', 0x2d, 0),
+            ('=', 0x2e, 0),
+            ('_', 0x2d, 2),
+            ('+', 0x2e, 2),
+            ('[', 0x2f, 0),
+            ('}', 0x30, 2),
+            ('\\', 0x31, 0),
+            ('|', 0x31, 2),
+            (';', 0x33, 0),
+            (':', 0x33, 2),
+            ('\'', 0x34, 0),
+            ('"', 0x34, 2),
+            ('`', 0x35, 0),
+            ('~', 0x35, 2),
+            (',', 0x36, 0),
+            ('<', 0x36, 2),
+            ('.', 0x37, 0),
+            ('/', 0x38, 0),
+            ('?', 0x38, 2),
         ];
         for (c, usage, modifiers) in all {
             assert_eq!(character(c), Some((usage, modifiers)), "{c}");
         }
         assert!((' '..='~').all(|c| character(c).is_some()));
-        assert!(['é', '\0', '\u{1b}', '\u{8}'].iter().all(|c| character(*c).is_none()));
+        assert!(
+            ['é', '\0', '\u{1b}', '\u{8}']
+                .iter()
+                .all(|c| character(*c).is_none())
+        );
     }
 
     #[test]
@@ -143,7 +185,10 @@ mod tests {
         let press = presses("x", &json!({"press": ["lctrl+c"]})).unwrap();
         let image = image(3, &press);
         assert_eq!(image.len(), 512);
-        assert_eq!((&image[..2], &image[4..8]), (&[0xaa, 0x55][..], &[3, 3, 1, 1][..]));
+        assert_eq!(
+            (&image[..2], &image[4..8]),
+            (&[0xaa, 0x55][..], &[3, 3, 1, 1][..])
+        );
         assert_eq!(image[8..20], [6, 1, 1, 1, 10, 0, 0, 3, 6, 1, 2, 1]);
         assert!(image[20..].iter().all(|b| *b == 0));
         assert_eq!(image[2..4], crc(&image[8..20]).to_le_bytes());

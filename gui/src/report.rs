@@ -57,7 +57,9 @@ impl Report {
     }
 
     fn text(&self) -> Option<String> {
-        self.picked.as_ref().map(|board| board.text(self.answer.as_ref()))
+        self.picked
+            .as_ref()
+            .map(|board| board.text(self.answer.as_ref()))
     }
 
     pub fn update(&mut self, edit: Edit) -> Task<Message> {
@@ -69,7 +71,12 @@ impl Report {
                 self.open = true;
                 let first = self.lookalike().cloned();
                 // With only one there is nothing to choose.
-                self.pick(first.or_else(|| self.boards.first().filter(|_| self.boards.len() == 1).cloned()));
+                self.pick(first.or_else(|| {
+                    self.boards
+                        .first()
+                        .filter(|_| self.boards.len() == 1)
+                        .cloned()
+                }));
             }
             Edit::Close => {
                 self.open = false;
@@ -77,7 +84,11 @@ impl Report {
             }
             Edit::Seen(boards) => {
                 self.boards = boards;
-                if self.picked.as_ref().is_some_and(|picked| !self.boards.contains(picked)) {
+                if self
+                    .picked
+                    .as_ref()
+                    .is_some_and(|picked| !self.boards.contains(picked))
+                {
                     self.pick(None);
                 }
             }
@@ -113,15 +124,23 @@ impl Report {
                 return self.text().map_or(Task::none(), clipboard::write);
             }
             Edit::CopyCommand => {
-                return self.picked.as_ref().and_then(Board::command).map_or(Task::none(), clipboard::write);
+                return self
+                    .picked
+                    .as_ref()
+                    .and_then(Board::command)
+                    .map_or(Task::none(), clipboard::write);
             }
             Edit::Send => {
                 let (Some(board), Some(text)) = (&self.picked, self.text()) else {
                     return Task::none();
                 };
                 let (address, whole) = address(&board.name(), &text);
-                self.problem = (!whole).then(|| "The report is too long for a link. Copy it and paste it into the form.".into());
-                return Task::perform(async move { browse(&address) }, |result| Message::Report(Edit::Opened(result)));
+                self.problem = (!whole).then(|| {
+                    "The report is too long for a link. Copy it and paste it into the form.".into()
+                });
+                return Task::perform(async move { browse(&address) }, |result| {
+                    Message::Report(Edit::Opened(result))
+                });
             }
             Edit::Opened(Ok(())) => (),
             Edit::Opened(Err(e)) => self.problem = Some(e),
@@ -132,19 +151,38 @@ impl Report {
 
 fn encode(text: &str) -> String {
     let plain = |b: u8| b.is_ascii_alphanumeric() || b"-_.~".contains(&b);
-    text.bytes().map(|b| if plain(b) { char::from(b).to_string() } else { format!("%{b:02X}") }).collect()
+    text.bytes()
+        .map(|b| {
+            if plain(b) {
+                char::from(b).to_string()
+            } else {
+                format!("%{b:02X}")
+            }
+        })
+        .collect()
 }
 
 /// The form with the report filled in, and whether it fit.
 fn address(name: &str, text: &str) -> (String, bool) {
-    let form = format!("{NEW}?template=keyboard.yml&title={}", encode(&format!("Keyboard: {name}")));
+    let form = format!(
+        "{NEW}?template=keyboard.yml&title={}",
+        encode(&format!("Keyboard: {name}"))
+    );
     let full = format!("{form}&report={}", encode(text));
-    if full.len() <= LONGEST { (full, true) } else { (form, false) }
+    if full.len() <= LONGEST {
+        (full, true)
+    } else {
+        (form, false)
+    }
 }
 
 /// Opens the browser of the user.
 fn browse(address: &str) -> Result<(), String> {
-    let failed = || format!("The browser could not be opened. Copy the report, and paste it into a new issue at {NEW}/choose");
+    let failed = || {
+        format!(
+            "The browser could not be opened. Copy the report, and paste it into a new issue at {NEW}/choose"
+        )
+    };
     let mut child = Command::new("xdg-open")
         .arg(address)
         .stdin(Stdio::null())
@@ -155,7 +193,13 @@ fn browse(address: &str) -> Result<(), String> {
     // Some wait until the browser is closed, so only a quick failure is told.
     for _ in 0..20 {
         match child.try_wait() {
-            Ok(Some(status)) => return if status.success() { Ok(()) } else { Err(failed()) },
+            Ok(Some(status)) => {
+                return if status.success() {
+                    Ok(())
+                } else {
+                    Err(failed())
+                };
+            }
             Ok(None) => std::thread::sleep(std::time::Duration::from_millis(100)),
             Err(_) => return Err(failed()),
         }
@@ -173,11 +217,18 @@ pub fn offer(app: &App, failed: bool) -> Option<Element<'_, Message>> {
             board.resembles().unwrap_or_default()
         ),
         None if app.plugged.is_empty() => "Is your keyboard plugged in, but not found?".into(),
-        None if failed => "Does it still not work after reading again? Yours may be another version.".into(),
+        None if failed => {
+            "Does it still not work after reading again? Yours may be another version.".into()
+        }
         None => return None,
     };
     let button = plain("Report a keyboard", Some(Message::Report(Edit::Open)));
-    Some(row![text(words).size(13).color(MUTED), button].spacing(12).align_y(Center).into())
+    Some(
+        row![text(words).size(13).color(MUTED), button]
+            .spacing(12)
+            .align_y(Center)
+            .into(),
+    )
 }
 
 pub fn view(app: &App) -> Element<'_, Message> {
@@ -202,21 +253,31 @@ pub fn view(app: &App) -> Element<'_, Message> {
         };
         pick = pick.push(
             row![
-                chip_button(board.name(), state.picked.as_ref() == Some(board), Message::Report(Edit::Pick(board.clone()))),
+                chip_button(
+                    board.name(),
+                    state.picked.as_ref() == Some(board),
+                    Message::Report(Edit::Pick(board.clone()))
+                ),
                 text(note).size(13).color(MUTED),
             ]
             .spacing(12)
             .align_y(Center),
         );
     }
-    let mut page = column![card(pick.push(row![plain("Close", Some(Message::Report(Edit::Close)))]))].spacing(18);
+    let mut page = column![card(
+        pick.push(row![plain("Close", Some(Message::Report(Edit::Close)))])
+    )]
+    .spacing(18);
     let Some((board, report)) = state.picked.as_ref().zip(state.text()) else {
         return scrollable(page).into();
     };
     if board.askable() {
         page = page.push(card(question(state, board)));
     }
-    let shown = container(text(report).size(12).font(Font::MONOSPACE)).padding(12).width(Fill).style(|_| panel(BG));
+    let shown = container(text(report).size(12).font(Font::MONOSPACE))
+        .padding(12)
+        .width(Fill)
+        .style(|_| panel(BG));
     let mut send = column![
         heading("This is all of the report"),
         shown,
@@ -227,7 +288,14 @@ pub fn view(app: &App) -> Element<'_, Message> {
         ),
         row![
             primary("Open the form on GitHub", Message::Report(Edit::Send)),
-            plain(if state.copied { "Copied" } else { "Copy the report" }, Some(Message::Report(Edit::Copy))),
+            plain(
+                if state.copied {
+                    "Copied"
+                } else {
+                    "Copy the report"
+                },
+                Some(Message::Report(Edit::Copy))
+            ),
         ]
         .spacing(10)
         .align_y(Center),
@@ -243,9 +311,21 @@ fn question<'a>(state: &'a Report, board: &'a Board) -> iced::widget::Column<'a,
     let family = board.resembles().unwrap_or_default();
     let out = column![heading("Model and firmware (optional)")];
     match &state.answer {
-        Some(Ok(said)) => return out.push(text(format!("It answered: {said}")).size(14).color(SUCCESS)),
-        Some(Err(e)) => return out.push(text(format!("No usable answer: {e}. Nothing more is sent to it.")).size(14).color(ORCHID)),
-        None if state.asking => return out.push(text("Asking the keyboard...").size(14).color(LILAC)),
+        Some(Ok(said)) => {
+            return out.push(text(format!("It answered: {said}")).size(14).color(SUCCESS));
+        }
+        Some(Err(e)) => {
+            return out.push(
+                text(format!(
+                    "No usable answer: {e}. Nothing more is sent to it."
+                ))
+                .size(14)
+                .color(ORCHID),
+            );
+        }
+        None if state.asking => {
+            return out.push(text("Asking the keyboard...").size(14).color(LILAC));
+        }
         None => (),
     }
     let out = out.push(
@@ -270,7 +350,10 @@ fn question<'a>(state: &'a Report, board: &'a Board) -> iced::widget::Column<'a,
             );
     }
     if !state.asked {
-        return out.push(row![plain("Ask the keyboard", Some(Message::Report(Edit::Ask)))]);
+        return out.push(row![plain(
+            "Ask the keyboard",
+            Some(Message::Report(Edit::Ask))
+        )]);
     }
     out.push(
         text(
@@ -303,6 +386,9 @@ mod tests {
         let (link, whole) = address("A", &"x".repeat(LONGEST));
         assert!(!whole && link.ends_with("title=Keyboard%3A%20A"));
         // The form has the box that the link fills.
-        assert!(include_str!("../../.github/ISSUE_TEMPLATE/keyboard.yml").contains("\n    id: report\n"));
+        assert!(
+            include_str!("../../.github/ISSUE_TEMPLATE/keyboard.yml")
+                .contains("\n    id: report\n")
+        );
     }
 }

@@ -106,12 +106,23 @@ impl Config {
         let bad = |what: &str| format!("\"{what}\" is not as expected");
         let strings = |list: &Value, what: &str| -> Result<Vec<String>, String> {
             let list = list.as_array().ok_or_else(|| bad(what))?;
-            list.iter().map(|v| v.as_str().map(String::from).ok_or_else(|| bad(what))).collect()
+            list.iter()
+                .map(|v| v.as_str().map(String::from).ok_or_else(|| bad(what)))
+                .collect()
         };
         let modes = |what: &str| -> Result<Vec<Mode>, String> {
-            let find = |key: String| Mode::ALL.into_iter().find(|mode| mode.key() == key).ok_or_else(|| bad(what));
+            let find = |key: String| {
+                Mode::ALL
+                    .into_iter()
+                    .find(|mode| mode.key() == key)
+                    .ok_or_else(|| bad(what))
+            };
             // Earlier versions could also show messages as pictures.
-            strings(&file[what], what)?.into_iter().filter(|key| key != "pictures").map(find).collect()
+            strings(&file[what], what)?
+                .into_iter()
+                .filter(|key| key != "pictures")
+                .map(find)
+                .collect()
         };
         let name = |what: &str| match &file[what] {
             Value::Null => Ok(None),
@@ -128,7 +139,10 @@ impl Config {
         };
         for (apps, what) in out.apps.iter_mut().zip(NAMES) {
             let from = &file["apps"][what];
-            *apps = Apps { all: flag(&from["all"], what)?, names: strings(&from["names"], what)? };
+            *apps = Apps {
+                all: flag(&from["all"], what)?,
+                names: strings(&from["names"], what)?,
+            };
         }
         for mode in modes("on")? {
             out.on[index(mode.kind())] = Some(mode);
@@ -140,7 +154,9 @@ impl Config {
     /// Nothing runs without a yes, and alerts only for named apps.
     fn check(&mut self) {
         let agreed = &self.agreed;
-        self.on.iter_mut().for_each(|on| *on = on.filter(|mode| agreed.contains(mode)));
+        self.on
+            .iter_mut()
+            .for_each(|on| *on = on.filter(|mode| agreed.contains(mode)));
         let alerts = index(Kind::Alerts);
         self.apps[alerts].all = false;
         if self.apps[alerts].is_empty() {
@@ -151,7 +167,10 @@ impl Config {
     fn text(&self) -> String {
         let keys = |modes: &mut dyn Iterator<Item = Mode>| modes.map(Mode::key).collect::<Vec<_>>();
         let apps = NAMES.iter().zip(&self.apps).map(|(name, apps)| {
-            ((*name).to_owned(), json!({ "all": apps.all, "names": apps.names }))
+            (
+                (*name).to_owned(),
+                json!({ "all": apps.all, "names": apps.names }),
+            )
         });
         let file = json!({
             "version": 1,
@@ -234,7 +253,10 @@ fn file() -> Option<PathBuf> {
 
 impl Live {
     pub fn load() -> Self {
-        let mut live = Self { has_music: gk68_live::music_available(), ..Self::default() };
+        let mut live = Self {
+            has_music: gk68_live::music_available(),
+            ..Self::default()
+        };
         let Some(path) = file() else {
             return live;
         };
@@ -244,7 +266,10 @@ impl Live {
                 Err(e) => {
                     // Kept, since the next change writes a new one.
                     let _ = std::fs::rename(&path, path.with_extension("json.broken"));
-                    live.problem = Some(format!("{}: {e}. Everything is off. The old file is live.json.broken.", path.display()));
+                    live.problem = Some(format!(
+                        "{}: {e}. Everything is off. The old file is live.json.broken.",
+                        path.display()
+                    ));
                 }
             },
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
@@ -276,7 +301,11 @@ impl Live {
             News::Report(Report::Status(kind, status)) => self.status[index(kind)] = status,
             News::Report(Report::Deaf(why)) => self.deaf = why,
             News::Report(Report::App(name)) => {
-                if !self.seen.iter().any(|seen| seen.eq_ignore_ascii_case(&name)) {
+                if !self
+                    .seen
+                    .iter()
+                    .any(|seen| seen.eq_ignore_ascii_case(&name))
+                {
                     self.seen.push(name);
                 }
             }
@@ -334,7 +363,9 @@ impl Live {
                 return false;
             }
             Edit::Add(kind) => {
-                let name = std::mem::take(&mut self.typed[index(kind)]).trim().to_owned();
+                let name = std::mem::take(&mut self.typed[index(kind)])
+                    .trim()
+                    .to_owned();
                 let apps = &mut self.config.apps[index(kind)];
                 if name.is_empty() || apps.has(&name) {
                     return false;
@@ -366,9 +397,17 @@ struct Engine {
     closed: bool,
 }
 
-static ENGINE: Mutex<Engine> = Mutex::new(Engine { live: None, number: 0, text: None, closed: false });
+static ENGINE: Mutex<Engine> = Mutex::new(Engine {
+    live: None,
+    number: 0,
+    text: None,
+    closed: false,
+});
 
-type Channel = (UnboundedSender<Report>, Mutex<Option<UnboundedReceiver<Report>>>);
+type Channel = (
+    UnboundedSender<Report>,
+    Mutex<Option<UnboundedReceiver<Report>>>,
+);
 static REPORTS: LazyLock<Channel> = LazyLock::new(|| {
     let (send, receive) = unbounded();
     (send, Mutex::new(Some(receive)))
@@ -378,7 +417,9 @@ static REPORTS: LazyLock<Channel> = LazyLock::new(|| {
 pub fn news() -> impl Stream<Item = News> {
     use iced::futures::StreamExt;
     let reports = REPORTS.1.lock().unwrap().take();
-    iced::futures::stream::iter(reports).flatten().map(News::Report)
+    iced::futures::stream::iter(reports)
+        .flatten()
+        .map(News::Report)
 }
 
 fn apply(number: u64, text: String, wish: Wish) -> Result<(), String> {
@@ -388,7 +429,10 @@ fn apply(number: u64, text: String, wish: Wish) -> Result<(), String> {
     }
     engine.number = number;
     let say = |report| _ = REPORTS.0.unbounded_send(report);
-    engine.live.get_or_insert_with(|| gk68_live::Live::new(say)).apply(wish);
+    engine
+        .live
+        .get_or_insert_with(|| gk68_live::Live::new(say))
+        .apply(wish);
     // The first time brings what was just read.
     if number > 1 && engine.text.as_ref() != Some(&text) {
         let path = file().ok_or("There is no home directory")?;
@@ -401,9 +445,17 @@ fn apply(number: u64, text: String, wish: Wish) -> Result<(), String> {
 /// The old file stays whole if this fails.
 fn store(path: &Path, text: &str) -> std::io::Result<()> {
     let dir = path.parent().ok_or_else(|| Error::other("no directory"))?;
-    std::fs::DirBuilder::new().recursive(true).mode(0o700).create(dir)?;
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(dir)?;
     let new = path.with_extension("json.new");
-    let mut file = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&new)?;
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(&new)?;
     file.write_all(text.as_bytes())?;
     file.sync_all()?;
     std::fs::rename(new, path)
@@ -441,26 +493,42 @@ impl App {
             };
             jobs[index(kind)] = Some((job, live.config.apps[index(kind)].clone()));
         }
-        let wish = Wish { jobs, browse: live.open && self.window.is_some() };
+        let wish = Wish {
+            jobs,
+            browse: live.open && self.window.is_some(),
+        };
         problem.map_or(Ok(wish), Err)
     }
 
     /// The picked files may be gone since.
     fn lights_job(&self) -> Result<Job, String> {
-        let Config { theme, keys, music, .. } = &self.live.config;
+        let Config {
+            theme, keys, music, ..
+        } = &self.live.config;
         let mut themes = self.themes.iter().flatten();
         let theme = match theme {
-            Some(name) => themes.find(|theme| theme.name() == name).ok_or(format!("The theme {name} is gone. Pick another"))?,
+            Some(name) => themes
+                .find(|theme| theme.name() == name)
+                .ok_or(format!("The theme {name} is gone. Pick another"))?,
             None => themes.next().ok_or("There is no theme")?,
         };
         let keys = match keys {
             Some(name) => {
                 let found = self.gk64_edits.layers().find(|layer| layer.0 == name);
-                Some(found.ok_or(format!("The layer {name} is gone. Pick another"))?.1.clone())
+                Some(
+                    found
+                        .ok_or(format!("The layer {name} is gone. Pick another"))?
+                        .1
+                        .clone(),
+                )
             }
             None => None,
         };
-        Ok(Job::Lights { theme: Box::new(theme.clone()), keys, music: *music })
+        Ok(Job::Lights {
+            theme: Box::new(theme.clone()),
+            keys,
+            music: *music,
+        })
     }
 
     /// Starts and stops what is needed, and saves the settings. Only a task does
@@ -483,12 +551,18 @@ impl App {
         self.live.number += 1;
         let number = self.live.number;
         let text = self.live.config.text();
-        Task::perform(async move { apply(number, text, wish) }, |saved| Message::LiveNews(News::Saved(saved)))
+        Task::perform(async move { apply(number, text, wish) }, |saved| {
+            Message::LiveNews(News::Saved(saved))
+        })
     }
 
     /// After the window came or went, since names are only looked for on the page.
     pub fn browse_live(&mut self) -> Task<Message> {
-        if self.live.open { self.follow_live() } else { Task::none() }
+        if self.live.open {
+            self.follow_live()
+        } else {
+            Task::none()
+        }
     }
 }
 
@@ -518,24 +592,36 @@ pub fn view(app: &App) -> Element<'_, Message> {
     if let Some(why) = &live.deaf {
         page = page.push(text(why).size(14).color(ERROR));
     }
-    let (here, away): (Vec<_>, Vec<_>) = Kind::ALL.into_iter().partition(|&kind| app.plugged.contains(&keyboard(kind)));
+    let (here, away): (Vec<_>, Vec<_>) = Kind::ALL
+        .into_iter()
+        .partition(|&kind| app.plugged.contains(&keyboard(kind)));
     if here.is_empty() {
         let names: Vec<_> = app.plugged.iter().map(|keyboard| keyboard.name()).collect();
-        page = page.push(card(column![text(match &names[..] {
-            [] => "No keyboard found. Plug one in by USB to see what it can do.".into(),
-            names => format!("There are no live features for the {}.", names.join(" and ")),
-        })
-        .size(15)
-        .color(MUTED)]));
+        page = page.push(card(column![
+            text(match &names[..] {
+                [] => "No keyboard found. Plug one in by USB to see what it can do.".into(),
+                names => format!(
+                    "There are no live features for the {}.",
+                    names.join(" and ")
+                ),
+            })
+            .size(15)
+            .color(MUTED)
+        ]));
     }
     for kind in here {
         page = page.push(feature(app, kind));
     }
     // Others only if they are on, or they could not be turned off without their keyboard.
-    for kind in away.into_iter().filter(|&kind| live.config.on[index(kind)].is_some()) {
+    for kind in away
+        .into_iter()
+        .filter(|&kind| live.config.on[index(kind)].is_some())
+    {
         page = page.push(card(column![
             row![
-                text(format!("{} is on and waits for its keyboard.", title(kind))).size(14).color(MUTED),
+                text(format!("{} is on and waits for its keyboard.", title(kind)))
+                    .size(14)
+                    .color(MUTED),
                 plain("Turn off", Some(Message::Live(Edit::Turn(kind, None)))),
             ]
             .spacing(10)
@@ -557,17 +643,25 @@ enum Press {
 
 fn press(app: &App, mode: Mode) -> Press {
     let factory = "Fn+P";
-    let (Some((action, name)), Keyboard::If68, via::Status::Ready(state)) = (mode.action(), app.keyboard, &app.via) else {
+    let (Some((action, name)), Keyboard::If68, via::Status::Ready(state)) =
+        (mode.action(), app.keyboard, &app.via)
+    else {
         return Press::Usually(factory);
     };
     let found = via::presses(&gk68::if68::IF68, state, action);
-    if found.is_empty() { Press::Nothing(name) } else { Press::This(found.join(" or ")) }
+    if found.is_empty() {
+        Press::Nothing(name)
+    } else {
+        Press::This(found.join(" or "))
+    }
 }
 
 /// Over the page, once something was turned on that needs a key pressed.
 pub fn guide(app: &App) -> Option<Element<'_, Message>> {
     let live = &app.live;
-    let mode = live.guide.filter(|mode| live.open && app.plugged.contains(&keyboard(mode.kind())))?;
+    let mode = live
+        .guide
+        .filter(|mode| live.open && app.plugged.contains(&keyboard(mode.kind())))?;
     let status = &live.status[index(mode.kind())];
     let title = match status {
         Status::On | Status::Partly(_) => "The live page is on",
@@ -594,18 +688,35 @@ pub fn guide(app: &App) -> Option<Element<'_, Message>> {
                 .push((!sure).then(|| hint("That is the factory setting. Your keys could not be read just now.")))
         }
     };
-    out = out.push(hint("Every GIF slot shows the live page, so it does not matter which one you are on."));
+    out = out.push(hint(
+        "Every GIF slot shows the live page, so it does not matter which one you are on.",
+    ));
     if live.config.apps[index(mode.kind())].is_empty() {
-        out = out.push(text("No message shows up until you choose apps under \"Messages from\".").size(13).color(ORCHID));
+        out = out.push(
+            text("No message shows up until you choose apps under \"Messages from\".")
+                .size(13)
+                .color(ORCHID),
+        );
     }
     let (color, state) = words(status, true);
-    let state = row![text("●").size(13).color(color), text(state).size(13).color(MUTED)].spacing(8).align_y(Center);
-    let window = container(out.push(state).push(primary("Got it", Message::Live(Edit::GotIt))).spacing(14))
-        .padding(24)
-        .max_width(480)
-        .style(|_| panel(EDGE));
+    let state = row![
+        text("●").size(13).color(color),
+        text(state).size(13).color(MUTED)
+    ]
+    .spacing(8)
+    .align_y(Center);
+    let window = container(
+        out.push(state)
+            .push(primary("Got it", Message::Live(Edit::GotIt)))
+            .spacing(14),
+    )
+    .padding(24)
+    .max_width(480)
+    .style(|_| panel(EDGE));
     let shade = Color { a: 0.75, ..BG };
-    Some(opaque(center(window).style(move |_| container::background(shade))))
+    Some(opaque(
+        center(window).style(move |_| container::background(shade)),
+    ))
 }
 
 fn title(kind: Kind) -> &'static str {
@@ -636,7 +747,13 @@ fn feature(app: &App, kind: Kind) -> Element<'_, Message> {
     };
     let (color, state) = words(&live.status[index(kind)], on.is_some());
     let mut out = column![
-        row![heading(title(kind)), text("●").size(13).color(color), text(state).size(13).color(MUTED)].spacing(10).align_y(Center),
+        row![
+            heading(title(kind)),
+            text("●").size(13).color(color),
+            text(state).size(13).color(MUTED)
+        ]
+        .spacing(10)
+        .align_y(Center),
         hint(about),
     ];
     let mut switch = row![chip_button("Off", on.is_none(), turn(None))].spacing(6);
@@ -649,20 +766,32 @@ fn feature(app: &App, kind: Kind) -> Element<'_, Message> {
             plain(label, None)
         });
     }
-    let example = on.map(|_| plain("Send a test message", Some(Message::Live(Edit::Example(kind)))));
+    let example = on.map(|_| {
+        plain(
+            "Send a test message",
+            Some(Message::Live(Edit::Example(kind))),
+        )
+    });
     out = out.push(switch.push(example).align_y(Center));
     if let Some(mode) = live.asked.filter(|mode| mode.kind() == kind) {
         out = out.push(text(mode.risk()).size(13).color(ORCHID)).push(
-            row![primary("I understand, turn it on", Message::Live(Edit::Agree)), plain("Cancel", Some(Message::Live(Edit::NotNow)))]
-                .spacing(10)
-                .align_y(Center),
+            row![
+                primary("I understand, turn it on", Message::Live(Edit::Agree)),
+                plain("Cancel", Some(Message::Live(Edit::NotNow)))
+            ]
+            .spacing(10)
+            .align_y(Center),
         );
     }
     if let Some(mode) = on.filter(|mode| mode.action().is_some()) {
         let words = match press(app, mode) {
             Press::This(keys) => format!("To see it, press {keys} on the keyboard."),
-            Press::Usually(keys) => format!("To see it, press {keys} on the keyboard, unless you changed that key."),
-            Press::Nothing(name) => format!("No key shows it. Put \"{name}\" on a key of the keyboard first."),
+            Press::Usually(keys) => {
+                format!("To see it, press {keys} on the keyboard, unless you changed that key.")
+            }
+            Press::Nothing(name) => {
+                format!("No key shows it. Put \"{name}\" on a key of the keyboard first.")
+            }
         };
         out = out.push(text(words).size(13).color(CYAN));
     }
@@ -675,26 +804,51 @@ fn feature(app: &App, kind: Kind) -> Element<'_, Message> {
 fn lights(app: &App) -> Element<'_, Message> {
     let config = &app.live.config;
     let label = |name| text(name).size(14).color(MUTED).width(70);
-    let themes: Vec<_> = app.themes.iter().flatten().map(|theme| theme.name()).collect();
+    let themes: Vec<_> = app
+        .themes
+        .iter()
+        .flatten()
+        .map(|theme| theme.name())
+        .collect();
     let picked = config.theme.as_deref().or(themes.first().copied());
-    let themes = themes.iter().map(|&name| chip_button(name, picked == Some(name), Message::Live(Edit::Theme(name.into()))));
+    let themes = themes.iter().map(|&name| {
+        chip_button(
+            name,
+            picked == Some(name),
+            Message::Live(Edit::Theme(name.into())),
+        )
+    });
     let keys = app.gk64_edits.layers().map(|(name, _)| {
         let on = config.keys.as_deref() == Some(name);
         chip_button(name, on, Message::Live(Edit::Keys(Some(name.into()))))
     });
-    let none = chip_button("Built-in", config.keys.is_none(), Message::Live(Edit::Keys(None)));
+    let none = chip_button(
+        "Built-in",
+        config.keys.is_none(),
+        Message::Live(Edit::Keys(None)),
+    );
     let music: Element<_> = if app.live.has_music {
-        let set = |label, on: bool| chip_button(label, config.music == on, Message::Live(Edit::Music(on)));
+        let set = |label, on: bool| {
+            chip_button(label, config.music == on, Message::Live(Edit::Music(on)))
+        };
         let (off, on) = (set("Off", false), set("Show what the computer plays", true));
         row![off, on].spacing(6).into()
     } else {
-        hint("Needs the program parec, which comes with PulseAudio's tools. Install it and start the app again.")
+        hint(
+            "Needs the program parec, which comes with PulseAudio's tools. Install it and start the app again.",
+        )
     };
     column![
         row![label("Theme"), row(themes).spacing(6).wrap()].align_y(Center),
-        row![label("Keys"), row(std::iter::once(none).chain(keys)).spacing(6).wrap()].align_y(Center),
+        row![
+            label("Keys"),
+            row(std::iter::once(none).chain(keys)).spacing(6).wrap()
+        ]
+        .align_y(Center),
         row![label("Music"), music].align_y(Center),
-        hint("The lights pause for some seconds whenever this window reads or changes the keyboard."),
+        hint(
+            "The lights pause for some seconds whenever this window reads or changes the keyboard."
+        ),
     ]
     .spacing(8)
     .into()
@@ -704,19 +858,29 @@ fn apps(live: &Live, kind: Kind) -> Element<'_, Message> {
     let apps = &live.config.apps[index(kind)];
     let seen = live.seen.iter().filter(|name| !apps.has(name));
     let chips = apps.names.iter().chain(seen).map(|name| {
-        chip_button(name.as_str(), apps.has(name), Message::Live(Edit::App(kind, name.clone())))
+        chip_button(
+            name.as_str(),
+            apps.has(name),
+            Message::Live(Edit::App(kind, name.clone())),
+        )
     });
-    let all = (kind != Kind::Alerts).then(|| chip_button("All apps", apps.all, Message::Live(Edit::All(kind))));
+    let all = (kind != Kind::Alerts)
+        .then(|| chip_button("All apps", apps.all, Message::Live(Edit::All(kind))));
     let about = match kind {
         _ if apps.all => "Every app gets through, also private messages.",
-        Kind::Screen if apps.is_empty() => "No app is chosen, so no message is shown. Others may see the screen.",
+        Kind::Screen if apps.is_empty() => {
+            "No app is chosen, so no message is shown. Others may see the screen."
+        }
         _ if apps.is_empty() => "No app is chosen, so messages do nothing.",
         _ => "Only the apps you chose get through.",
     };
     let typed = &live.typed[index(kind)];
     column![
         text("Messages from").size(14).color(MUTED),
-        row(all.into_iter().chain(chips)).spacing(6).wrap().vertical_spacing(6),
+        row(all.into_iter().chain(chips))
+            .spacing(6)
+            .wrap()
+            .vertical_spacing(6),
         hint(about),
         row![
             text_input("Name of another app", typed)
@@ -724,7 +888,10 @@ fn apps(live: &Live, kind: Kind) -> Element<'_, Message> {
                 .on_submit(Message::Live(Edit::Add(kind)))
                 .size(13)
                 .width(240),
-            plain("Add", (!typed.trim().is_empty()).then_some(Message::Live(Edit::Add(kind)))),
+            plain(
+                "Add",
+                (!typed.trim().is_empty()).then_some(Message::Live(Edit::Add(kind)))
+            ),
         ]
         .spacing(8)
         .align_y(Center),
@@ -739,7 +906,10 @@ mod tests {
     use super::*;
 
     fn apps(all: bool, names: &[&str]) -> Apps {
-        Apps { all, names: names.iter().map(|&name| name.into()).collect() }
+        Apps {
+            all,
+            names: names.iter().map(|&name| name.into()).collect(),
+        }
     }
 
     #[test]
@@ -747,7 +917,11 @@ mod tests {
         let config = Config {
             on: [Some(Mode::Page), Some(Mode::Lights), Some(Mode::Alerts)],
             agreed: vec![Mode::Page, Mode::Lights, Mode::Alerts],
-            apps: [apps(true, &[]), apps(false, &["A \"b\""]), apps(false, &["Signal"])],
+            apps: [
+                apps(true, &[]),
+                apps(false, &["A \"b\""]),
+                apps(false, &["Signal"]),
+            ],
             theme: Some("Mine".into()),
             keys: Some("Work".into()),
             music: true,
@@ -759,11 +933,22 @@ mod tests {
 
     #[test]
     fn a_file_cannot_skip_the_question() {
-        let config = Config { on: [Some(Mode::Page), None, None], agreed: vec![Mode::Lights], ..Config::default() };
-        assert_eq!(Config::parse(config.text().as_bytes()).unwrap().on, [None; 3]);
+        let config = Config {
+            on: [Some(Mode::Page), None, None],
+            agreed: vec![Mode::Lights],
+            ..Config::default()
+        };
+        assert_eq!(
+            Config::parse(config.text().as_bytes()).unwrap().on,
+            [None; 3]
+        );
         // Alerts are only for named apps.
         for (chosen, runs) in [(apps(true, &[]), false), (apps(true, &["Signal"]), true)] {
-            let mut config = Config { on: [None, None, Some(Mode::Alerts)], agreed: vec![Mode::Alerts], ..Config::default() };
+            let mut config = Config {
+                on: [None, None, Some(Mode::Alerts)],
+                agreed: vec![Mode::Alerts],
+                ..Config::default()
+            };
             config.apps[2] = chosen;
             let read = Config::parse(config.text().as_bytes()).unwrap();
             assert_eq!((read.on[2].is_some(), read.apps[2].all), (runs, false));
@@ -772,7 +957,12 @@ mod tests {
 
     #[test]
     fn a_file_with_message_pictures_keeps_the_rest() {
-        let config = Config { on: [None, Some(Mode::Lights), None], agreed: vec![Mode::Lights], music: true, ..Config::default() };
+        let config = Config {
+            on: [None, Some(Mode::Lights), None],
+            agreed: vec![Mode::Lights],
+            music: true,
+            ..Config::default()
+        };
         let now: Value = serde_json::from_str(&config.text()).unwrap();
         let mut old = now.clone();
         (old["on"], old["agreed"]) = (json!(["pictures", "lights"]), json!(["pictures", "lights"]));
@@ -782,9 +972,18 @@ mod tests {
     #[test]
     fn odd_files_are_errors() {
         let good = Config::default().text();
-        for (from, to) in [("\"version\": 1", "\"version\": 2"), ("\"music\": false", "\"music\": 1"), ("\"on\": []", "\"on\": [\"x\"]"), ("\"theme\": null", "\"theme\": 3"), ("\"screen\"", "\"scren\"")] {
+        for (from, to) in [
+            ("\"version\": 1", "\"version\": 2"),
+            ("\"music\": false", "\"music\": 1"),
+            ("\"on\": []", "\"on\": [\"x\"]"),
+            ("\"theme\": null", "\"theme\": 3"),
+            ("\"screen\"", "\"scren\""),
+        ] {
             assert!(good.contains(from), "{from}");
-            assert!(Config::parse(good.replace(from, to).as_bytes()).is_err(), "{to}");
+            assert!(
+                Config::parse(good.replace(from, to).as_bytes()).is_err(),
+                "{to}"
+            );
         }
         assert!(Config::parse(b"").is_err());
     }

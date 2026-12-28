@@ -30,17 +30,24 @@ pub struct Entry {
 
 const LIKE: [&str; 5] = ["gk68", "if68", "if68-screen", "gk64", "ut472"];
 
-static ALL: LazyLock<Vec<Entry>> =
-    LazyLock::new(|| parse(include_str!("../keyboards.json")).unwrap_or_else(|e| panic!("keyboards.json: {e}")));
+static ALL: LazyLock<Vec<Entry>> = LazyLock::new(|| {
+    parse(include_str!("../keyboards.json")).unwrap_or_else(|e| panic!("keyboards.json: {e}"))
+});
 
 fn parse(text: &str) -> std::result::Result<Vec<Entry>, String> {
     let list: Vec<Map<String, Value>> = serde_json::from_str(text).map_err(|e| e.to_string())?;
     let mut out: Vec<Entry> = vec![];
     for (n, item) in list.iter().enumerate() {
         let entry = entry(item).map_err(|e| format!("entry {}: {e}", n + 1))?;
-        let same = |other: &Entry| other.usb() == entry.usb() && (other.like != entry.like || other.numbers == entry.numbers);
+        let same = |other: &Entry| {
+            other.usb() == entry.usb()
+                && (other.like != entry.like || other.numbers == entry.numbers)
+        };
         if out.iter().any(same) {
-            return Err(format!("entry {}: these USB numbers and this name are there already", n + 1));
+            return Err(format!(
+                "entry {}: these USB numbers and this name are there already",
+                n + 1
+            ));
         }
         out.push(entry);
     }
@@ -48,18 +55,34 @@ fn parse(text: &str) -> std::result::Result<Vec<Entry>, String> {
 }
 
 fn entry(item: &Map<String, Value>) -> std::result::Result<Entry, String> {
-    const KEYS: [&str; 8] = ["like", "name", "vendor", "id", "product", "model", "firmware", "tested"];
+    const KEYS: [&str; 8] = [
+        "like", "name", "vendor", "id", "product", "model", "firmware", "tested",
+    ];
     if let Some(key) = item.keys().find(|key| !KEYS.contains(&key.as_str())) {
         return Err(format!("unknown \"{key}\""));
     }
     let text = |key: &str| {
-        let value = item.get(key).and_then(Value::as_str).filter(|value| !value.is_empty());
-        value.map(String::from).ok_or_else(|| format!("\"{key}\" is missing or no text"))
+        let value = item
+            .get(key)
+            .and_then(Value::as_str)
+            .filter(|value| !value.is_empty());
+        value
+            .map(String::from)
+            .ok_or_else(|| format!("\"{key}\" is missing or no text"))
     };
     let hex = |key: &str, digits: usize| {
         let value = text(key)?;
-        let fine = value.len() == digits && value.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
-        if fine { Ok(value) } else { Err(format!("\"{key}\" is not {digits} hex digits in lower case")) }
+        let fine = value.len() == digits
+            && value
+                .bytes()
+                .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
+        if fine {
+            Ok(value)
+        } else {
+            Err(format!(
+                "\"{key}\" is not {digits} hex digits in lower case"
+            ))
+        }
     };
     let like = text("like")?;
     if !LIKE.contains(&like.as_str()) {
@@ -72,12 +95,22 @@ fn entry(item: &Map<String, Value>) -> std::result::Result<Entry, String> {
     };
     let numbers = match digits {
         Some(digits) => {
-            let model = item.get("model").and_then(Value::as_u64).and_then(|n| u32::try_from(n).ok());
-            let model = model.filter(|n| *n != 0).ok_or("\"model\" is missing or no number")?;
-            Some((model, u32::from_str_radix(&hex("firmware", digits)?, 16).map_err(|e| e.to_string())?))
+            let model = item
+                .get("model")
+                .and_then(Value::as_u64)
+                .and_then(|n| u32::try_from(n).ok());
+            let model = model
+                .filter(|n| *n != 0)
+                .ok_or("\"model\" is missing or no number")?;
+            Some((
+                model,
+                u32::from_str_radix(&hex("firmware", digits)?, 16).map_err(|e| e.to_string())?,
+            ))
         }
         None if item.contains_key("model") || item.contains_key("firmware") => {
-            return Err(format!("\"model\" and \"firmware\" are not checked for {like}"));
+            return Err(format!(
+                "\"model\" and \"firmware\" are not checked for {like}"
+            ));
         }
         None => None,
     };
@@ -88,13 +121,19 @@ fn entry(item: &Map<String, Value>) -> std::result::Result<Entry, String> {
     }
     let product = text("product")?;
     // It is quoted in the udev rules, and in a shell.
-    if !product.chars().all(|c| c.is_ascii_alphanumeric() || " -_.,()/+".contains(c)) {
+    if !product
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || " -_.,()/+".contains(c))
+    {
         return Err("\"product\" has characters that do not fit the udev rules".into());
     }
     Ok(Entry {
         name: text("name")?,
         id: hex("id", 4)?,
-        tested: item.get("tested").and_then(Value::as_bool).ok_or("\"tested\" is not true or false")?,
+        tested: item
+            .get("tested")
+            .and_then(Value::as_bool)
+            .ok_or("\"tested\" is not true or false")?,
         like,
         vendor,
         product,
@@ -116,13 +155,20 @@ pub fn of(usb: &Usb) -> impl Iterator<Item = &'static Entry> + use<> {
 
 /// Those with these USB numbers and this name. More than one if they differ in model or firmware.
 pub(crate) fn matching(usb: &Usb, vendor: &str, id: &str, product: &str) -> Vec<&'static Entry> {
-    of(usb).filter(|entry| entry.usb() == [vendor, id, product]).collect()
+    of(usb)
+        .filter(|entry| entry.usb() == [vendor, id, product])
+        .collect()
 }
 
 /// The same for the USB device in this folder of /sys.
 pub(crate) fn at(usb: &Usb, dir: &Path) -> Vec<&'static Entry> {
     let get = |key: &str| fs::read_to_string(dir.join(key)).unwrap_or_default();
-    matching(usb, get("idVendor").trim(), get("idProduct").trim(), get("product").trim())
+    matching(
+        usb,
+        get("idVendor").trim(),
+        get("idProduct").trim(),
+        get("product").trim(),
+    )
 }
 
 /// Whether one is plugged in whose versions are all untested. Sends nothing, so it cannot
@@ -155,7 +201,12 @@ impl Pass {
 
     /// `dev` is the HID device that `find` returned.
     pub fn to(usb: &Usb, dev: &Path) -> Self {
-        Self(dev.parent().and_then(Path::parent).map(|dir| at(usb, dir)).unwrap_or_default())
+        Self(
+            dev.parent()
+                .and_then(Path::parent)
+                .map(|dir| at(usb, dir))
+                .unwrap_or_default(),
+        )
     }
 
     /// `said` is the model and firmware that it answered with, if it was asked.
@@ -165,19 +216,30 @@ impl Pass {
 }
 
 fn decide(entries: &[&Entry], said: Option<(u32, u32)>, testing: bool) -> Result<()> {
-    let mut fits = entries.iter().filter(|entry| entry.numbers.is_none() || entry.numbers == said).peekable();
+    let mut fits = entries
+        .iter()
+        .filter(|entry| entry.numbers.is_none() || entry.numbers == said)
+        .peekable();
     if fits.peek().is_none() {
         let what = said.map_or("It did not tell its model".into(), |(model, firmware)| {
             format!("Model {model} with firmware {firmware:04x} is not known")
         });
         return Err(Error::other(format!("{what}. Nothing was written")));
     }
-    if testing || fits.any(|entry| entry.tested) { Ok(()) } else { Err(Error::other(UNTESTED)) }
+    if testing || fits.any(|entry| entry.tested) {
+        Ok(())
+    } else {
+        Err(Error::other(UNTESTED))
+    }
 }
 
 /// The same by model and firmware alone, to refuse before the first request.
 pub(crate) fn changeable(usb: &Usb, model: u32, firmware: u32) -> Result<()> {
-    decide(&of(usb).collect::<Vec<_>>(), Some((model, firmware)), TESTING.load(Ordering::Relaxed))
+    decide(
+        &of(usb).collect::<Vec<_>>(),
+        Some((model, firmware)),
+        TESTING.load(Ordering::Relaxed),
+    )
 }
 
 #[cfg(test)]
@@ -189,7 +251,11 @@ mod tests {
     fn the_file_covers_every_keyboard() {
         assert!(ALL.len() >= LIKE.len());
         for usb in crate::access::ALL {
-            assert!(LIKE.contains(&usb.like) && of(usb).any(|entry| entry.tested), "{}", usb.name);
+            assert!(
+                LIKE.contains(&usb.like) && of(usb).any(|entry| entry.tested),
+                "{}",
+                usb.name
+            );
         }
     }
 
@@ -208,7 +274,10 @@ mod tests {
     #[test]
     fn bad_entries_are_refused() {
         let good = with("id", json!("0002")).unwrap();
-        assert_eq!((good[0].numbers, good[0].tested), (Some((5, 0x90206410)), false));
+        assert_eq!(
+            (good[0].numbers, good[0].tested),
+            (Some((5, 0x90206410)), false)
+        );
         for (key, value) in [
             ("like", json!("k6")),
             ("name", json!("")),
@@ -257,13 +326,24 @@ mod tests {
         use crate::via::Link as _;
         let path = std::env::temp_dir().join(format!("gk68-pass-{}", std::process::id()));
         let file = || fs::File::create(&path).unwrap();
-        let refused = |result: Result<()>| assert!(result.unwrap_err().to_string().contains("Nothing was written"));
+        let refused = |result: Result<()>| {
+            assert!(
+                result
+                    .unwrap_err()
+                    .to_string()
+                    .contains("Nothing was written")
+            )
+        };
         let frame = crate::rgb::Frame::new([1, 0, 4, 7, 0, 0, 0]).unwrap();
         refused(crate::Device::with(std::ptr::null_mut(), file(), Pass::none()).write_rgb(&frame));
         let mut via = crate::via::Device::unplugged();
         refused(via.write(&crate::live_via::Write::keep_lighting(&crate::if68::IF68)));
         refused(via.ask(crate::screen::Ask::OPEN).map(|_| ()));
-        refused(crate::semitek::Device::unplugged(file()).write(crate::semitek::light::Write::Ping).map(|_| ()));
+        refused(
+            crate::semitek::Device::unplugged(file())
+                .write(crate::semitek::light::Write::Ping)
+                .map(|_| ()),
+        );
         fs::remove_file(&path).unwrap();
     }
 
@@ -282,11 +362,21 @@ mod tests {
         };
         let two = [version(Some((1, 1)), true), version(Some((1, 2)), false)];
         assert!(decide(&two, Some((1, 1)), false).is_ok());
-        assert!(decide(&two, Some((1, 2)), false).unwrap_err().to_string().contains("not tested yet"));
+        assert!(
+            decide(&two, Some((1, 2)), false)
+                .unwrap_err()
+                .to_string()
+                .contains("not tested yet")
+        );
         assert!(decide(&two, Some((1, 2)), true).is_ok());
         // Not even for a test.
         for said in [None, Some((1, 3)), Some((2, 1))] {
-            assert!(decide(&two, said, true).unwrap_err().to_string().contains("Nothing was written"));
+            assert!(
+                decide(&two, said, true)
+                    .unwrap_err()
+                    .to_string()
+                    .contains("Nothing was written")
+            );
         }
         assert!(decide(&[], None, true).is_err());
         assert!(decide(&[version(None, false)], None, false).is_err());

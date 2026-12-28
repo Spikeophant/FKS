@@ -5,8 +5,8 @@ use futures_util::StreamExt;
 use futures_util::future::{Either, select};
 use std::collections::HashMap;
 use std::io::{Error, Result};
-use zbus::message::Type;
 use zbus::Variant;
+use zbus::message::Type;
 
 const MATCHES: [&str; 3] = [
     "type='method_call',interface='org.freedesktop.Notifications',member='Notify'",
@@ -28,7 +28,16 @@ pub enum Event {
 }
 
 /// The body of a Notify call: app, replaced id, icon, title, body, actions, hints, time.
-type Notify<'a> = (&'a str, u32, &'a str, &'a str, &'a str, Vec<&'a str>, HashMap<&'a str, Variant<'a>>, i32);
+type Notify<'a> = (
+    &'a str,
+    u32,
+    &'a str,
+    &'a str,
+    &'a str,
+    Vec<&'a str>,
+    HashMap<&'a str, Variant<'a>>,
+    i32,
+);
 
 /// None for anything that is not about a notification.
 fn read(bus: &zbus::Message) -> Option<Event> {
@@ -36,7 +45,13 @@ fn read(bus: &zbus::Message) -> Option<Event> {
     if bus.message_type() == Type::MethodReturn {
         // Other answers are not a single number.
         let number = body.deserialize::<u32>().ok()?;
-        return Some(Event::Numbered((header.destination()?.to_string(), header.reply_serial()?.get().into()), number));
+        return Some(Event::Numbered(
+            (
+                header.destination()?.to_string(),
+                header.reply_serial()?.get().into(),
+            ),
+            number,
+        ));
     }
     if header.interface()?.as_str() != "org.freedesktop.Notifications" {
         return None;
@@ -49,10 +64,17 @@ fn read(bus: &zbus::Message) -> Option<Event> {
         }
         (Type::MethodCall, "Notify") => {
             let (app, _, _, title, text, ..) = body.deserialize::<Notify>().ok()?;
-            let message = Message { app: app.into(), title: title.into(), body: plain(text) };
+            let message = Message {
+                app: app.into(),
+                title: title.into(),
+                body: plain(text),
+            };
             // Without words there is nothing to show.
             let empty = message.title.trim().is_empty() && message.body.trim().is_empty();
-            let call = (header.sender()?.to_string(), bus.primary_header().serial_num().get().into());
+            let call = (
+                header.sender()?.to_string(),
+                bus.primary_header().serial_num().get().into(),
+            );
             (!empty).then_some(Event::New(call, message))
         }
         _ => None,
@@ -60,13 +82,23 @@ fn read(bus: &zbus::Message) -> Option<Event> {
 }
 
 /// Hears all notifications of this session until `end` is dropped, or `take` returns false.
-pub fn listen(end: &mut oneshot::Receiver<()>, ready: impl Fn(), take: impl Fn(Event) -> bool) -> Result<()> {
+pub fn listen(
+    end: &mut oneshot::Receiver<()>,
+    ready: impl Fn(),
+    take: impl Fn(Event) -> bool,
+) -> Result<()> {
     let hear = async {
         let bus = zbus::Connection::session().await?;
         let mut messages = zbus::MessageStream::from(&bus);
-        let rules = MATCHES.map(zbus::MatchRule::try_from).into_iter().collect::<zbus::Result<Vec<_>>>()?;
+        let rules = MATCHES
+            .map(zbus::MatchRule::try_from)
+            .into_iter()
+            .collect::<zbus::Result<Vec<_>>>()?;
         // From here on the bus only sends copies, and nothing may be answered.
-        zbus::fdo::MonitoringProxy::new(&bus).await?.become_monitor(&rules, 0).await?;
+        zbus::fdo::MonitoringProxy::new(&bus)
+            .await?
+            .become_monitor(&rules, 0)
+            .await?;
         ready();
         while let Some(message) = messages.next().await {
             if let Some(event) = read(&message?)
@@ -75,7 +107,9 @@ pub fn listen(end: &mut oneshot::Receiver<()>, ready: impl Fn(), take: impl Fn(E
                 return Ok(());
             }
         }
-        Err(zbus::Error::Failure("The session bus closed the connection".into()))
+        Err(zbus::Error::Failure(
+            "The session bus closed the connection".into(),
+        ))
     };
     let hear = std::pin::pin!(hear);
     let heard = match zbus::block_on(select(hear, end)) {
@@ -108,7 +142,14 @@ fn plain(body: &str) -> String {
         }
     }
     out += rest;
-    for (code, c) in [("&lt;", "<"), ("&gt;", ">"), ("&quot;", "\""), ("&apos;", "'"), ("&#39;", "'"), ("&amp;", "&")] {
+    for (code, c) in [
+        ("&lt;", "<"),
+        ("&gt;", ">"),
+        ("&quot;", "\""),
+        ("&apos;", "'"),
+        ("&#39;", "'"),
+        ("&amp;", "&"),
+    ] {
         out = out.replace(code, c);
     }
     out
@@ -123,40 +164,68 @@ mod tests {
 
     fn call(member: &str, title: &str, body: &str) -> zbus::Message {
         let hints = HashMap::from([("urgency", Variant::U8(1))]);
-        let body = ("gk68-probe", 0u32, "", title, body, Vec::<&str>::new(), hints, 2000i32);
+        let body = (
+            "gk68-probe",
+            0u32,
+            "",
+            title,
+            body,
+            Vec::<&str>::new(),
+            hints,
+            2000i32,
+        );
         let call = zbus::Message::method_call(PATH, member);
         call.sender(":1.284").interface(NAME).build(&body).unwrap()
     }
 
     #[test]
     fn reads_a_call() {
-        let bus = call("Notify", "Test & <title>", "Body with <b>bold</b> &amp; more");
+        let bus = call(
+            "Notify",
+            "Test & <title>",
+            "Body with <b>bold</b> &amp; more",
+        );
         let expected = Message {
             app: "gk68-probe".into(),
             title: "Test & <title>".into(),
             body: "Body with bold & more".into(),
         };
-        let from = (":1.284".to_owned(), u64::from(bus.primary_header().serial_num().get()));
+        let from = (
+            ":1.284".to_owned(),
+            u64::from(bus.primary_header().serial_num().get()),
+        );
         assert_eq!(read(&bus), Some(Event::New(from, expected)));
         for bad in [call("Other", "a", "b"), call("Notify", " ", "")] {
             assert_eq!(read(&bad), None);
         }
         let odd = zbus::Message::method_call(PATH, "Notify");
-        assert_eq!(read(&odd.sender(":1.2").interface(NAME).build(&"text").unwrap()), None);
+        assert_eq!(
+            read(&odd.sender(":1.2").interface(NAME).build(&"text").unwrap()),
+            None
+        );
     }
 
     #[test]
     fn numbers_and_closing_are_read() {
         let bus = call("Notify", "a", "b");
         let reply = || zbus::Message::method_return(&bus.header());
-        let from = (":1.284".to_owned(), u64::from(bus.primary_header().serial_num().get()));
-        assert_eq!(read(&reply().build(&19u32).unwrap()), Some(Event::Numbered(from, 19)));
+        let from = (
+            ":1.284".to_owned(),
+            u64::from(bus.primary_header().serial_num().get()),
+        );
+        assert_eq!(
+            read(&reply().build(&19u32).unwrap()),
+            Some(Event::Numbered(from, 19))
+        );
         assert_eq!(read(&reply().build(&vec!["body"]).unwrap()), None);
         let closed = |why: u32| {
             let signal = zbus::Message::signal(PATH, NAME, "NotificationClosed");
             read(&signal.build(&(20u32, why)).unwrap())
         };
-        assert_eq!([closed(2), closed(3)], [Some(Event::Closed(20)), Some(Event::Closed(20))]);
+        assert_eq!(
+            [closed(2), closed(3)],
+            [Some(Event::Closed(20)), Some(Event::Closed(20))]
+        );
         // A popup that went away by itself is still in the tray.
         assert_eq!([closed(1), closed(4)], [None, None]);
     }

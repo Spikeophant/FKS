@@ -127,10 +127,64 @@ impl Detector {
 /// Linux key codes for the keys on this board.
 fn key_name(code: u16) -> String {
     const MAIN: [&str; 58] = [
-        "Esc", "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "-", "=", "Backspace", "Tab", "Q",
-        "W", "E", "R", "T", "Y", "U", "I", "O", "P", "[", "]", "Enter", "L Ctrl", "A", "S", "D",
-        "F", "G", "H", "J", "K", "L", ";", "Quote", "Grave", "L Shift", "Backslash", "Z", "X", "C",
-        "V", "B", "N", "M", ",", ".", "/", "R Shift", "Keypad *", "L Alt", "Space", "Caps Lock",
+        "Esc",
+        "1",
+        "2",
+        "3",
+        "4",
+        "5",
+        "6",
+        "7",
+        "8",
+        "9",
+        "0",
+        "-",
+        "=",
+        "Backspace",
+        "Tab",
+        "Q",
+        "W",
+        "E",
+        "R",
+        "T",
+        "Y",
+        "U",
+        "I",
+        "O",
+        "P",
+        "[",
+        "]",
+        "Enter",
+        "L Ctrl",
+        "A",
+        "S",
+        "D",
+        "F",
+        "G",
+        "H",
+        "J",
+        "K",
+        "L",
+        ";",
+        "Quote",
+        "Grave",
+        "L Shift",
+        "Backslash",
+        "Z",
+        "X",
+        "C",
+        "V",
+        "B",
+        "N",
+        "M",
+        ",",
+        ".",
+        "/",
+        "R Shift",
+        "Keypad *",
+        "L Alt",
+        "Space",
+        "Caps Lock",
     ];
     let name = match code {
         1..=58 => MAIN[usize::from(code) - 1],
@@ -160,7 +214,8 @@ fn event_nodes(hid: &Path) -> Result<Vec<PathBuf>> {
     for entry in fs::read_dir("/sys/class/input")? {
         let entry = entry?;
         let name = entry.file_name();
-        if name.to_string_lossy().starts_with("event") && entry.path().canonicalize()?.starts_with(usb)
+        if name.to_string_lossy().starts_with("event")
+            && entry.path().canonicalize()?.starts_with(usb)
         {
             nodes.push(Path::new("/dev/input").join(name));
         }
@@ -175,7 +230,10 @@ pub fn run(hid: &Path, length: Duration) -> Result<String> {
     let (tx, rx) = mpsc::channel();
     for (source, node) in event_nodes(hid)?.into_iter().enumerate() {
         let mut file = File::open(&node).map_err(|e| {
-            Error::new(e.kind(), format!("{}: {e}. Are you in the input group?", node.display()))
+            Error::new(
+                e.kind(),
+                format!("{}: {e}. Are you in the input group?", node.display()),
+            )
         })?;
         let tx = tx.clone();
         // Readers block until the process exits.
@@ -212,7 +270,15 @@ mod tests {
         let mut d = Detector::default();
         for &(us, code, value) in events {
             let kind = EV_KEY;
-            d.feed(0, Event { us, kind, code, value });
+            d.feed(
+                0,
+                Event {
+                    us,
+                    kind,
+                    code,
+                    value,
+                },
+            );
         }
         d
     }
@@ -250,9 +316,22 @@ mod tests {
     #[test]
     fn lost_events_are_reported_and_reset_state() {
         let mut d = feed(&[(0, N, 1), (50_000, N, 0)]);
-        let drop = Event { us: 51_000, kind: EV_SYN, code: SYN_DROPPED, value: 0 };
+        let drop = Event {
+            us: 51_000,
+            kind: EV_SYN,
+            code: SYN_DROPPED,
+            value: 0,
+        };
         d.feed(0, drop);
-        d.feed(0, Event { us: 55_000, kind: EV_KEY, code: N, value: 1 });
+        d.feed(
+            0,
+            Event {
+                us: 55_000,
+                kind: EV_KEY,
+                code: N,
+                value: 1,
+            },
+        );
         assert!(d.suspects.is_empty());
         assert!(d.report().contains("WARNING: events lost 1 times"));
     }
@@ -268,9 +347,18 @@ mod tests {
         let e = decode(&raw);
         assert_eq!((e.us, e.kind, e.code, e.value), (3_250_000, 1, N, 1));
         // From linux/input-event-codes.h.
-        for (code, name) in [(1, "Esc"), (14, "Backspace"), (16, "Q"), (28, "Enter"), (30, "A"),
-            (42, "L Shift"), (44, "Z"), (57, "Space"), (58, "Caps Lock"), (111, "Delete")]
-        {
+        for (code, name) in [
+            (1, "Esc"),
+            (14, "Backspace"),
+            (16, "Q"),
+            (28, "Enter"),
+            (30, "A"),
+            (42, "L Shift"),
+            (44, "Z"),
+            (57, "Space"),
+            (58, "Caps Lock"),
+            (111, "Delete"),
+        ] {
             assert_eq!(key_name(code), name);
         }
     }

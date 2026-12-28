@@ -29,10 +29,16 @@ pub fn fonts() -> FontSystem {
     let color: Vec<_> = fonts
         .db()
         .faces()
-        .filter(|face| face.families.iter().any(|(name, _)| name == "Noto Color Emoji"))
+        .filter(|face| {
+            face.families
+                .iter()
+                .any(|(name, _)| name == "Noto Color Emoji")
+        })
         .map(|face| face.id)
         .collect();
-    color.into_iter().for_each(|id| fonts.db_mut().remove_face(id));
+    color
+        .into_iter()
+        .for_each(|id| fonts.db_mut().remove_face(id));
     fonts
 }
 
@@ -50,13 +56,22 @@ impl Canvas {
         }
         let old = &mut self.pixels[(y * width + x) as usize];
         let mix = |old: u8, new: u8| {
-            ((u32::from(old) * u32::from(255 - alpha) + u32::from(new) * u32::from(alpha)) / 255) as u8
+            ((u32::from(old) * u32::from(255 - alpha) + u32::from(new) * u32::from(alpha)) / 255)
+                as u8
         };
         *old = std::array::from_fn(|i| mix(old[i], color[i]));
     }
 
     /// Returns where the text ends.
-    pub fn text(&mut self, fonts: &mut FontSystem, text: &str, top: i32, size: f32, bold: bool, color: Rgb) -> i32 {
+    pub fn text(
+        &mut self,
+        fonts: &mut FontSystem,
+        text: &str,
+        top: i32,
+        size: f32,
+        bold: bool,
+        color: Rgb,
+    ) -> i32 {
         if text.is_empty() {
             return top;
         }
@@ -66,20 +81,31 @@ impl Canvas {
         let room = i32::from(self.size.height) - MARGIN - top;
         buffer.set_size(fonts, Some(width as f32), Some(room.max(0) as f32));
         let weight = if bold { Weight::BOLD } else { Weight::NORMAL };
-        buffer.set_text(fonts, text, &Attrs::new().weight(weight), Shaping::Advanced, None);
+        buffer.set_text(
+            fonts,
+            text,
+            &Attrs::new().weight(weight),
+            Shaping::Advanced,
+            None,
+        );
         buffer.shape_until_scroll(fonts, false);
         // Whole lines only.
         let line = metrics.line_height as i32;
         let end = top + (room / line).max(0) * line;
         let [r, g, b] = color;
-        buffer.draw(fonts, &mut SwashCache::new(), Color::rgb(r, g, b), |x, y, w, h, color| {
-            for (dx, dy) in (0..h as i32).flat_map(|dy| (0..w as i32).map(move |dx| (dx, dy))) {
-                if top + y + dy < end {
-                    let [r, g, b, a] = color.as_rgba();
-                    self.dot(MARGIN + x + dx, top + y + dy, [r, g, b], a);
+        buffer.draw(
+            fonts,
+            &mut SwashCache::new(),
+            Color::rgb(r, g, b),
+            |x, y, w, h, color| {
+                for (dx, dy) in (0..h as i32).flat_map(|dy| (0..w as i32).map(move |dx| (dx, dy))) {
+                    if top + y + dy < end {
+                        let [r, g, b, a] = color.as_rgba();
+                        self.dot(MARGIN + x + dx, top + y + dy, [r, g, b], a);
+                    }
                 }
-            }
-        });
+            },
+        );
         top + buffer.layout_runs().count() as i32 * line
     }
 }
@@ -88,13 +114,24 @@ impl Canvas {
 mod tests {
     use super::*;
 
-    const SIZE: Size = Size { width: 200, height: 480 };
+    const SIZE: Size = Size {
+        width: 200,
+        height: 480,
+    };
 
     /// The pixels that are not background, and where the text ends.
     fn inked(fonts: &mut FontSystem, text: &str) -> (Vec<usize>, i32) {
-        let mut canvas = Canvas { size: SIZE, pixels: vec![INK; 200 * 480] };
+        let mut canvas = Canvas {
+            size: SIZE,
+            pixels: vec![INK; 200 * 480],
+        };
         let end = canvas.text(fonts, text, MARGIN, 22.0, false, PURPLE);
-        ((0..200 * 480).filter(|&i| canvas.pixels[i] != INK).collect(), end)
+        (
+            (0..200 * 480)
+                .filter(|&i| canvas.pixels[i] != INK)
+                .collect(),
+            end,
+        )
     }
 
     #[test]
@@ -104,7 +141,10 @@ mod tests {
             let (ink, end) = inked(&mut fonts, text);
             assert!(ink.len() > 50);
             for (x, y) in ink.into_iter().map(|i| (i % 200, i / 200)) {
-                assert!((12..188).contains(&x) && (12..468).contains(&y) && (y as i32) < end, "{x} {y}");
+                assert!(
+                    (12..188).contains(&x) && (12..468).contains(&y) && (y as i32) < end,
+                    "{x} {y}"
+                );
             }
         }
         assert_eq!(inked(&mut fonts, ""), (vec![], MARGIN));
@@ -114,7 +154,11 @@ mod tests {
     fn emoji_are_drawn() {
         let mut fonts = fonts();
         // Only a computer with such a font can tell.
-        if !fonts.db().faces().any(|face| face.families.iter().any(|(name, _)| name == "Noto Emoji")) {
+        if !fonts
+            .db()
+            .faces()
+            .any(|face| face.families.iter().any(|(name, _)| name == "Noto Emoji"))
+        {
             return;
         }
         assert!(inked(&mut fonts, "🔊").0.len() > 50);

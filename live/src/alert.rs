@@ -34,15 +34,25 @@ impl Gk68 {
 
 impl Board for Gk68 {
     fn light(&mut self) -> Result<Begun> {
-        let path = self.0.to_str().ok_or_else(|| Error::other("State directory is not valid UTF-8"))?;
+        let path = self
+            .0
+            .to_str()
+            .ok_or_else(|| Error::other("State directory is not valid UTF-8"))?;
         let mut dev = Device::open(&discover()?)?;
         begin(&mut dev, COLOR, |v| gk68::save(path, v), std::thread::sleep)
     }
 
     fn back(&mut self) -> Result<Ended> {
         let mut dev = Device::open(&discover()?)?;
-        let result = (|| end(&mut dev, &serde_json::from_slice(&std::fs::read(&self.0)?)?, std::thread::sleep))();
-        let ended = result.map_err(|e| Error::other(format!("{} is not back yet: {e}", self.0.display())))?;
+        let result = (|| {
+            end(
+                &mut dev,
+                &serde_json::from_slice(&std::fs::read(&self.0)?)?,
+                std::thread::sleep,
+            )
+        })();
+        let ended = result
+            .map_err(|e| Error::other(format!("{} is not back yet: {e}", self.0.display())))?;
         std::fs::remove_file(&self.0)?;
         Ok(ended)
     }
@@ -68,7 +78,16 @@ pub struct Alerts {
 impl Alerts {
     pub fn new(messages: Receiver<Event>) -> Self {
         let notes = Notes::default();
-        Self { messages, notes, fresh: false, undo: true, lit: None, again: None, said: String::new(), over: false }
+        Self {
+            messages,
+            notes,
+            fresh: false,
+            undo: true,
+            lit: None,
+            again: None,
+            said: String::new(),
+            over: false,
+        }
     }
 
     /// Whether the listener has ended.
@@ -107,7 +126,9 @@ impl Alerts {
         if self.again.is_some_and(|again| now < again) {
             return;
         }
-        let soon = self.lit.is_some_and(|lit| now.saturating_duration_since(lit) < APART);
+        let soon = self
+            .lit
+            .is_some_and(|lit| now.saturating_duration_since(lit) < APART);
         let pending = board.pending();
         // Nothing is left from the last time, so what follows is an ordinary alert.
         self.undo &= pending;
@@ -203,7 +224,11 @@ mod tests {
             assert!(!self.saved, "a backup would be lost");
             self.lights += 1;
             self.saved = true;
-            if self.breaks { Err(Error::other("read back")) } else { Ok(Begun::Lit) }
+            if self.breaks {
+                Err(Error::other("read back"))
+            } else {
+                Ok(Begun::Lit)
+            }
         }
         fn back(&mut self) -> Result<Ended> {
             if self.away {
@@ -221,7 +246,11 @@ mod tests {
 
     fn send(to: &Sender<Event>, app: &str, number: u32) {
         let call = (":1".to_string(), u64::from(number));
-        let message = Message { app: app.into(), title: "secret".into(), body: "words".into() };
+        let message = Message {
+            app: app.into(),
+            title: "secret".into(),
+            body: "words".into(),
+        };
         to.send(Event::New(call.clone(), message)).unwrap();
         to.send(Event::Numbered(call, number)).unwrap();
     }
@@ -235,14 +264,25 @@ mod tests {
     impl Run {
         /// Steps at this second. Returns how often it was lit and put back so far.
         fn at(&mut self, board: &mut Fake, second: u64) -> (usize, usize) {
-            self.alerts.step(board, self.start + Duration::from_secs(second), &mut self.out);
+            self.alerts.step(
+                board,
+                self.start + Duration::from_secs(second),
+                &mut self.out,
+            );
             (board.lights, board.backs)
         }
     }
 
     fn run() -> (Sender<Event>, Run) {
         let (to, messages) = channel();
-        (to, Run { alerts: Alerts::new(messages), start: Instant::now(), out: vec![] })
+        (
+            to,
+            Run {
+                alerts: Alerts::new(messages),
+                start: Instant::now(),
+                out: vec![],
+            },
+        )
     }
 
     #[test]
@@ -286,7 +326,10 @@ mod tests {
     #[test]
     fn what_was_left_lit_is_put_back_first() {
         let (to, mut run) = run();
-        let mut board = Fake { saved: true, ..Fake::default() };
+        let mut board = Fake {
+            saved: true,
+            ..Fake::default()
+        };
         send(&to, "Signal", 1);
         assert_eq!(run.at(&mut board, 0), (0, 1));
         assert_eq!(run.at(&mut board, 1), (1, 1));
@@ -296,7 +339,10 @@ mod tests {
     #[test]
     fn waits_for_a_keyboard_that_is_away() {
         let (to, mut run) = run();
-        let mut board = Fake { away: true, ..Fake::default() };
+        let mut board = Fake {
+            away: true,
+            ..Fake::default()
+        };
         send(&to, "Signal", 1);
         run.at(&mut board, 0);
         assert!(run.alerts.trouble().is_some());
@@ -311,13 +357,22 @@ mod tests {
         run.at(&mut board, 13);
         board.away = false;
         assert_eq!(run.at(&mut board, 19), (1, 1));
-        assert_eq!(String::from_utf8(run.out).unwrap().matches("not found").count(), 2);
+        assert_eq!(
+            String::from_utf8(run.out)
+                .unwrap()
+                .matches("not found")
+                .count(),
+            2
+        );
     }
 
     #[test]
     fn a_failed_alert_is_undone_and_not_repeated() {
         let (to, mut run) = run();
-        let mut board = Fake { breaks: true, ..Fake::default() };
+        let mut board = Fake {
+            breaks: true,
+            ..Fake::default()
+        };
         send(&to, "Signal", 1);
         assert_eq!(run.at(&mut board, 0), (1, 0));
         assert_eq!(run.at(&mut board, 5), (1, 1));
@@ -327,7 +382,10 @@ mod tests {
     #[test]
     fn nothing_when_the_lighting_is_off() {
         let (to, mut run) = run();
-        let mut board = Fake { off: true, ..Fake::default() };
+        let mut board = Fake {
+            off: true,
+            ..Fake::default()
+        };
         send(&to, "Signal", 1);
         run.at(&mut board, 0);
         board.off = false;
@@ -349,10 +407,17 @@ mod tests {
 
     #[test]
     fn leaving_puts_it_back() {
-        let mut board = Fake { saved: true, ..Fake::default() };
+        let mut board = Fake {
+            saved: true,
+            ..Fake::default()
+        };
         leave(&mut board, |_| (), &mut vec![]).unwrap();
         assert_eq!((board.saved, board.backs), (false, 1));
-        let mut away = Fake { saved: true, away: true, ..Fake::default() };
+        let mut away = Fake {
+            saved: true,
+            away: true,
+            ..Fake::default()
+        };
         assert!(leave(&mut away, |_| (), &mut vec![]).is_err() && away.saved);
     }
 }

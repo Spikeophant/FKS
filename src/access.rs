@@ -10,8 +10,13 @@ use std::process::{Command, Stdio};
 pub const PATH: &str = "/etc/udev/rules.d/70-gk68-keyboards.rules";
 
 /// Every interface that the app opens.
-pub(crate) const ALL: [&Usb; 5] =
-    [&crate::GK68, &crate::if68::IF68.usb, &crate::screen::LCD, &crate::semitek::SEMITEK, &crate::ut472::UT472.usb];
+pub(crate) const ALL: [&Usb; 5] = [
+    &crate::GK68,
+    &crate::if68::IF68.usb,
+    &crate::screen::LCD,
+    &crate::semitek::SEMITEK,
+    &crate::ut472::UT472.usb,
+];
 
 unsafe extern "C" {
     fn access(path: *const c_char, mode: c_int) -> c_int;
@@ -21,8 +26,13 @@ unsafe extern "C" {
 /// Each version once, though some only differ in model or firmware.
 fn versions() -> Vec<(&'static Usb, &'static boards::Entry)> {
     let mut out: Vec<(&Usb, &boards::Entry)> = vec![];
-    for (usb, new) in ALL.into_iter().flat_map(|usb| boards::of(usb).map(move |entry| (usb, entry))) {
-        let same = |old: &boards::Entry| (&old.vendor, &old.id, &old.product) == (&new.vendor, &new.id, &new.product);
+    for (usb, new) in ALL
+        .into_iter()
+        .flat_map(|usb| boards::of(usb).map(move |entry| (usb, entry)))
+    {
+        let same = |old: &boards::Entry| {
+            (&old.vendor, &old.id, &old.product) == (&new.vendor, &new.id, &new.product)
+        };
         if !out.iter().any(|(_, old)| same(old)) {
             out.push((usb, new));
         }
@@ -91,13 +101,22 @@ const SCRIPT: &str = "set -e; umask 022; mkdir -p \"$2\"; new=\"$2/.gk68-keyboar
 pub fn install() -> Result<()> {
     let dir = Path::new(PATH).parent().unwrap_or(Path::new("/"));
     let run = Command::new("pkexec")
-        .args(["--disable-internal-agent", "/bin/sh", "-c", SCRIPT, "sh", &ours()])
+        .args([
+            "--disable-internal-agent",
+            "/bin/sh",
+            "-c",
+            SCRIPT,
+            "sh",
+            &ours(),
+        ])
         .arg(dir)
         .stdin(Stdio::null())
         .output();
     let out = match run {
         Err(e) if e.kind() == ErrorKind::NotFound => {
-            return Err(Error::other("This system has no pkexec to ask for the password. Use the commands below."));
+            return Err(Error::other(
+                "This system has no pkexec to ask for the password. Use the commands below.",
+            ));
         }
         out => out?,
     };
@@ -105,8 +124,13 @@ pub fn install() -> Result<()> {
     match out.status.code() {
         Some(0) => Ok(()),
         Some(126) => Err(Error::other("It was not allowed, so nothing was changed.")),
-        Some(127) => Err(Error::other("This desktop could not ask for the password. Use the commands below.")),
-        _ => Err(Error::other(format!("The rule could not be installed: {}", said.trim()))),
+        Some(127) => Err(Error::other(
+            "This desktop could not ask for the password. Use the commands below.",
+        )),
+        _ => Err(Error::other(format!(
+            "The rule could not be installed: {}",
+            said.trim()
+        ))),
     }
 }
 
@@ -132,10 +156,18 @@ mod tests {
     #[test]
     fn each_interface_is_named_in_full() {
         let text = rules(Some(1234));
-        let granting: Vec<_> = text.lines().filter(|line| line.contains("OWNER=\"1234\", MODE=\"0600\"")).collect();
+        let granting: Vec<_> = text
+            .lines()
+            .filter(|line| line.contains("OWNER=\"1234\", MODE=\"0600\""))
+            .collect();
         assert_eq!(granting.len(), versions().len());
         for line in granting {
-            for key in [".GK68_INTERFACE}==\"0", "idVendor}==\"", "idProduct}==\"", "product}==\""] {
+            for key in [
+                ".GK68_INTERFACE}==\"0",
+                "idVendor}==\"",
+                "idProduct}==\"",
+                "product}==\"",
+            ] {
                 assert!(line.contains(key), "{line}");
             }
         }
@@ -165,16 +197,36 @@ mod tests {
         fs::create_dir_all(&bin).unwrap();
         let fake = bin.join("udevadm");
         let run = |ok: bool| {
-            fs::write(&fake, format!("#!/bin/sh\necho \"$1\" >> '{}'\nexit {}\n", dir.join("log").display(), u8::from(!ok))).unwrap();
+            fs::write(
+                &fake,
+                format!(
+                    "#!/bin/sh\necho \"$1\" >> '{}'\nexit {}\n",
+                    dir.join("log").display(),
+                    u8::from(!ok)
+                ),
+            )
+            .unwrap();
             fs::set_permissions(&fake, fs::Permissions::from_mode(0o755)).unwrap();
             let path = format!("{}:/usr/bin:/bin", bin.display());
             let text = rules(None);
-            Command::new("/bin/sh").args(["-c", SCRIPT, "sh", &text]).arg(&to).env("PATH", path).status().unwrap().success()
+            Command::new("/bin/sh")
+                .args(["-c", SCRIPT, "sh", &text])
+                .arg(&to)
+                .env("PATH", path)
+                .status()
+                .unwrap()
+                .success()
         };
         assert!(run(true) && run(true));
-        assert_eq!(fs::read_to_string(to.join("70-gk68-keyboards.rules")).unwrap(), rules(None));
+        assert_eq!(
+            fs::read_to_string(to.join("70-gk68-keyboards.rules")).unwrap(),
+            rules(None)
+        );
         assert_eq!(fs::read_dir(&to).unwrap().count(), 1);
-        assert_eq!(fs::read_to_string(dir.join("log")).unwrap(), "control\ntrigger\nsettle\n".repeat(2));
+        assert_eq!(
+            fs::read_to_string(dir.join("log")).unwrap(),
+            "control\ntrigger\nsettle\n".repeat(2)
+        );
         assert!(!run(false), "a failure is told");
         fs::remove_dir_all(dir).unwrap();
     }

@@ -111,7 +111,10 @@ pub fn debounce_set(
     write_checked(dev, value, pause)
         .map_err(|e| Error::other(format!("Write not verified: {e}")))?;
     let _ = writeln!(out, "Reports    {}", describe(value));
-    let _ = writeln!(out, "Run  gk68 chatter 120  to see whether it has any effect.");
+    let _ = writeln!(
+        out,
+        "Run  gk68 chatter 120  to see whether it has any effect."
+    );
     Ok(())
 }
 
@@ -264,14 +267,23 @@ mod tests {
     #[test]
     fn ignored_or_failed_writes_are_reported_once() {
         for (ignore, fail) in [(true, false), (false, true)] {
-            let mut dev = Sim { ignore, fail, ..Sim::default() };
+            let mut dev = Sim {
+                ignore,
+                fail,
+                ..Sim::default()
+            };
             let error = set(&mut dev, 5).0.unwrap_err().to_string();
             assert!(error.contains("not verified"));
             assert_eq!(error.contains("may ignore this setting"), ignore);
             assert_eq!(dev.writes, [5]);
 
             let saved = set(&mut Sim::default(), 5).1.unwrap();
-            let mut dev = Sim { value: 5, ignore, fail, ..Sim::default() };
+            let mut dev = Sim {
+                value: 5,
+                ignore,
+                fail,
+                ..Sim::default()
+            };
             assert!(restore(&mut dev, &saved).is_err());
             assert_eq!(dev.writes, [0]);
         }
@@ -280,10 +292,22 @@ mod tests {
     #[test]
     fn refuses_before_any_write() {
         for mut dev in [
-            Sim { wrong_model: true, ..Sim::default() },
-            Sim { drift: true, ..Sim::default() },
-            Sim { extra: 1, ..Sim::default() },
-            Sim { value: 11, ..Sim::default() },
+            Sim {
+                wrong_model: true,
+                ..Sim::default()
+            },
+            Sim {
+                drift: true,
+                ..Sim::default()
+            },
+            Sim {
+                extra: 1,
+                ..Sim::default()
+            },
+            Sim {
+                value: 11,
+                ..Sim::default()
+            },
         ] {
             let (result, saved, _) = set(&mut dev, 5);
             assert!(result.is_err() && saved.is_none() && dev.writes.is_empty());
@@ -296,8 +320,15 @@ mod tests {
 
     #[test]
     fn a_backup_goes_back_like_a_change() {
-        let mut dev = Sim { value: 3, ..Sim::default() };
-        let file = record(&identity(dev.query([0x8f, 0, 0, 0, 0]).unwrap()).unwrap(), 5).unwrap();
+        let mut dev = Sim {
+            value: 3,
+            ..Sim::default()
+        };
+        let file = record(
+            &identity(dev.query([0x8f, 0, 0, 0, 0]).unwrap()).unwrap(),
+            5,
+        )
+        .unwrap();
         let mut kept = None;
         let keep = |v: &Value| {
             kept = Some(v.clone());
@@ -305,7 +336,10 @@ mod tests {
         };
         debounce_set_from(&mut dev, &file, keep, |_| (), &mut vec![]).unwrap();
         assert!(dev.value == 5 && dev.writes.len() == 1);
-        assert_eq!(saved_debounce(&kept.unwrap(), &file["identity"]).unwrap(), 3);
+        assert_eq!(
+            saved_debounce(&kept.unwrap(), &file["identity"]).unwrap(),
+            3
+        );
         dev.wrong_model = true;
         assert!(debounce_set_from(&mut dev, &file, |_| panic!(), |_| (), &mut vec![]).is_err());
     }
@@ -322,7 +356,10 @@ mod tests {
         ] {
             let mut file = good.clone();
             file[key] = value;
-            let mut dev = Sim { value: 5, ..Sim::default() };
+            let mut dev = Sim {
+                value: 5,
+                ..Sim::default()
+            };
             assert!(restore(&mut dev, &file).is_err(), "{key}");
             assert!(dev.writes.is_empty());
         }

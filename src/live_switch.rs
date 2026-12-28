@@ -81,7 +81,9 @@ fn is_key(slot: usize) -> bool {
 /// The wanted type for all 128 slots.
 fn table(kind: u8) -> Result<Vec<u8>> {
     SwitchFrame::new(kind)?;
-    Ok((0..128).map(|slot| if is_key(slot) { kind } else { 0 }).collect())
+    Ok((0..128)
+        .map(|slot| if is_key(slot) { kind } else { 0 })
+        .collect())
 }
 
 pub fn parse_kind(kind: &str) -> Result<u8> {
@@ -155,7 +157,11 @@ pub fn confirms(line: &str) -> bool {
 }
 
 fn describe(kind: u8) -> &'static str {
-    if kind == MECHANICAL { "mechanical (7)" } else { "magnetic (0)" }
+    if kind == MECHANICAL {
+        "mechanical (7)"
+    } else {
+        "magnetic (0)"
+    }
 }
 
 /// One entry per group, with the drifting byte cleared.
@@ -240,12 +246,7 @@ fn compare(dev: &mut impl Port, expected: &Settings) -> Result<()> {
     Ok(())
 }
 
-fn revert(
-    dev: &mut impl Port,
-    old: u8,
-    original: &Settings,
-    pause: &impl Fn(Duration),
-) -> String {
+fn revert(dev: &mut impl Port, old: u8, original: &Settings, pause: &impl Fn(Duration)) -> String {
     let mut last = String::new();
     for _ in 0..REVERT_ATTEMPTS {
         match write_checked(dev, old, original, pause) {
@@ -300,7 +301,10 @@ pub fn switch_set(
     SwitchFrame::new(kind)?;
     let (id, original, old) = preflight(dev)?;
     // Seen live: a one-key write turned an all-zero table into 255s elsewhere.
-    if original[SWITCHES][..SLOTS].iter().any(|&t| SwitchFrame::new(t).is_err()) {
+    if original[SWITCHES][..SLOTS]
+        .iter()
+        .any(|&t| SwitchFrame::new(t).is_err())
+    {
         return Err(Error::other(
             "Other keys hold unexpected switch types. Nothing was written",
         ));
@@ -315,7 +319,11 @@ pub fn switch_set(
         let undone = revert(dev, old, &original, &pause);
         return Err(Error::other(format!("Write not verified: {e}. {undone}")));
     }
-    let _ = writeln!(out, "Now        {}, no other switch setting changed", describe(kind));
+    let _ = writeln!(
+        out,
+        "Now        {}, no other switch setting changed",
+        describe(kind)
+    );
     if !matches!(confirm(), Ok(true)) {
         let undone = revert(dev, old, &original, &pause);
         return Err(Error::other(format!("I was not confirmed. {undone}")));
@@ -363,24 +371,39 @@ pub fn switch_all(
         return Err(Error::other("Settings reads disagree. Nothing was written"));
     }
     // 255 is what the one-key write left in the other slots.
-    if before[SWITCHES].iter().any(|t| ![MAGNETIC, MECHANICAL, 255].contains(t)) {
+    if before[SWITCHES]
+        .iter()
+        .any(|t| ![MAGNETIC, MECHANICAL, 255].contains(t))
+    {
         return Err(Error::other("Unexpected switch types. Nothing was written"));
     }
     if before[SWITCHES] == wanted {
-        let _ = writeln!(out, "All keys are already {}. Nothing was written.", describe(kind));
+        let _ = writeln!(
+            out,
+            "All keys are already {}. Nothing was written.",
+            describe(kind)
+        );
         return Ok(());
     }
     save(&record_all(&id, &before))?;
     if kind == MAGNETIC {
         reset_table(dev, &before, &pause)
             .map_err(|e| Error::other(format!("{RESET_FAILED}: {e}")))?;
-        let _ = writeln!(out, "All slots  {}, no other switch setting changed", describe(kind));
+        let _ = writeln!(
+            out,
+            "All slots  {}, no other switch setting changed",
+            describe(kind)
+        );
         return Ok(());
     }
     let problem = match write_table(dev, kind, &before, &pause) {
         Err(e) => format!("Write not verified: {e}"),
         Ok(()) => {
-            let _ = writeln!(out, "67 keys    {}, no other switch setting changed", describe(kind));
+            let _ = writeln!(
+                out,
+                "67 keys    {}, no other switch setting changed",
+                describe(kind)
+            );
             if matches!(confirm(), Ok(true)) {
                 let _ = writeln!(out, "Kept. Measure with  gk68 chatter 120");
                 return Ok(());
@@ -619,7 +642,13 @@ mod tests {
         for (key, kind) in [("O", "mechanical"), ("Insert", "mechanical"), ("I", "7")] {
             assert!(parse_args(key, kind).is_err());
         }
-        for (line, ok) in [("i\n", true), ("II\n", true), ("\n", false), ("", false), ("io", false)] {
+        for (line, ok) in [
+            ("i\n", true),
+            ("II\n", true),
+            ("\n", false),
+            ("", false),
+            ("io", false),
+        ] {
             assert_eq!(confirms(line), ok, "{line:?}");
         }
     }
@@ -634,13 +663,19 @@ mod tests {
         let saved = saved.unwrap();
         restore(&mut dev, &saved).unwrap();
         restore(&mut dev, &saved).unwrap();
-        assert_eq!((dev.data[SWITCHES][SLOT], &dev.writes[..]), (0, &[7, 0][..]));
+        assert_eq!(
+            (dev.data[SWITCHES][SLOT], &dev.writes[..]),
+            (0, &[7, 0][..])
+        );
 
         for answer in [Ok(false), Err(Error::other("no terminal"))] {
             let mut dev = sim();
             let error = set(&mut dev, answer).0.unwrap_err().to_string();
             assert!(error.contains("not confirmed") && error.contains("back and verified"));
-            assert_eq!((dev.data[SWITCHES][SLOT], &dev.writes[..]), (0, &[7, 0][..]));
+            assert_eq!(
+                (dev.data[SWITCHES][SLOT], &dev.writes[..]),
+                (0, &[7, 0][..])
+            );
         }
     }
 
@@ -662,13 +697,34 @@ mod tests {
         assert!(error.contains("UNDO NOT VERIFIED"));
         assert_eq!(dev.writes, [7, 0, 0]);
 
-        let mut dev = Sim { ignore: true, ..sim() };
-        assert!(set(&mut dev, Ok(true)).0.unwrap_err().to_string().contains("switches"));
-        let mut dev = Sim { fail: true, ..sim() };
+        let mut dev = Sim {
+            ignore: true,
+            ..sim()
+        };
+        assert!(
+            set(&mut dev, Ok(true))
+                .0
+                .unwrap_err()
+                .to_string()
+                .contains("switches")
+        );
+        let mut dev = Sim {
+            fail: true,
+            ..sim()
+        };
         assert!(set(&mut dev, Ok(true)).0.is_err());
 
         let saved = set(&mut sim(), Ok(true)).1.unwrap();
-        for mut dev in [Sim { ignore: true, ..sim() }, Sim { side_effect: true, ..sim() }] {
+        for mut dev in [
+            Sim {
+                ignore: true,
+                ..sim()
+            },
+            Sim {
+                side_effect: true,
+                ..sim()
+            },
+        ] {
             dev.data[SWITCHES][SLOT] = 7;
             dev.data[2][100] = 9;
             assert!(restore(&mut dev, &saved).is_err());
@@ -730,7 +786,10 @@ mod tests {
         let (result, saved) = all(&mut dev, 7, Ok(true));
         result.unwrap();
         assert!(saved);
-        assert_eq!((&dev.data[SWITCHES], &dev.pages[..]), (&table(7).unwrap(), &[0, 1, 2][..]));
+        assert_eq!(
+            (&dev.data[SWITCHES], &dev.pages[..]),
+            (&table(7).unwrap(), &[0, 1, 2][..])
+        );
         assert!(!all(&mut dev, 7, Ok(true)).1);
         all(&mut dev, 0, Err(Error::other("not asked"))).0.unwrap();
         assert_eq!(dev.data[SWITCHES], [0; 128]);
@@ -746,15 +805,30 @@ mod tests {
     #[test]
     fn all_keys_problems_go_back_to_zero_or_are_loud() {
         // The second page fails once, so the table is half written.
-        let mut dev = Sim { fail: true, ..damaged() };
+        let mut dev = Sim {
+            fail: true,
+            ..damaged()
+        };
         let error = all(&mut dev, 7, Ok(true)).0.unwrap_err().to_string();
         assert!(error.contains("transfer failed") && error.contains("back to 0 and verified"));
         assert_eq!(dev.data[SWITCHES], [0; 128]);
 
         for kind in [0, 7] {
-            let mut stuck = Sim { ignore: true, ..damaged() };
-            assert!(all(&mut stuck, kind, Ok(true)).0.unwrap_err().to_string().contains("NOT VERIFIED"));
-            let mut side = Sim { side_effect: true, ..damaged() };
+            let mut stuck = Sim {
+                ignore: true,
+                ..damaged()
+            };
+            assert!(
+                all(&mut stuck, kind, Ok(true))
+                    .0
+                    .unwrap_err()
+                    .to_string()
+                    .contains("NOT VERIFIED")
+            );
+            let mut side = Sim {
+                side_effect: true,
+                ..damaged()
+            };
             side.data[2][100] = 9;
             let error = all(&mut side, kind, Ok(true)).0.unwrap_err().to_string();
             assert!(error.contains("NOT VERIFIED") && error.contains("actuation"));
@@ -794,7 +868,15 @@ mod tests {
             kept = Some(saved_switches(v, &v["identity"]).unwrap());
             Ok(())
         };
-        switches_set_from(&mut dev, &was_mechanical, keep, || Ok(true), |_| (), &mut vec![]).unwrap();
+        switches_set_from(
+            &mut dev,
+            &was_mechanical,
+            keep,
+            || Ok(true),
+            |_| (),
+            &mut vec![],
+        )
+        .unwrap();
         assert!(kept == Some(Switches::Magnetic) && dev.data[SWITCHES] == table(7).unwrap());
 
         // A mixed board can be read and changed, but not put back.
@@ -802,7 +884,11 @@ mod tests {
         assert_eq!(read_switches(&mut dev).unwrap(), Switches::Mixed);
         let mixed = change(&mut dev, Switches::Magnetic);
         let mut files = vec![mixed];
-        for (key, value) in [("kind", json!("switch_original")), ("identity", json!(null)), ("extra", json!(1))] {
+        for (key, value) in [
+            ("kind", json!("switch_original")),
+            ("identity", json!(null)),
+            ("extra", json!(1)),
+        ] {
             let mut file = was_mechanical.clone();
             file[key] = value;
             files.push(file);
@@ -811,16 +897,42 @@ mod tests {
         for file in files {
             assert!(restore(&mut dev, &file, Ok(true)).is_err());
         }
-        assert!(switches_set(&mut dev, Switches::Mixed, |_| Ok(()), || Ok(true), |_| (), &mut vec![]).is_err());
+        assert!(
+            switches_set(
+                &mut dev,
+                Switches::Mixed,
+                |_| Ok(()),
+                || Ok(true),
+                |_| (),
+                &mut vec![]
+            )
+            .is_err()
+        );
         assert!(dev.pages.is_empty());
-        assert!(read_switches(&mut Sim { wrong_model: true, ..sim() }).is_err());
+        assert!(
+            read_switches(&mut Sim {
+                wrong_model: true,
+                ..sim()
+            })
+            .is_err()
+        );
     }
 
     #[test]
     fn all_keys_refuses_before_any_write() {
         let mut odd = damaged();
         odd.data[SWITCHES][3] = 3;
-        for mut dev in [Sim { wrong_model: true, ..damaged() }, Sim { unstable: true, ..damaged() }, odd] {
+        for mut dev in [
+            Sim {
+                wrong_model: true,
+                ..damaged()
+            },
+            Sim {
+                unstable: true,
+                ..damaged()
+            },
+            odd,
+        ] {
             let (result, saved) = all(&mut dev, 7, Ok(true));
             assert!(result.is_err() && !saved && dev.pages.is_empty());
         }
@@ -834,7 +946,17 @@ mod tests {
     fn refuses_before_any_write() {
         let mut odd = sim();
         odd.data[SWITCHES][SLOT] = 3;
-        for mut dev in [Sim { wrong_model: true, ..sim() }, Sim { unstable: true, ..sim() }, odd] {
+        for mut dev in [
+            Sim {
+                wrong_model: true,
+                ..sim()
+            },
+            Sim {
+                unstable: true,
+                ..sim()
+            },
+            odd,
+        ] {
             let (result, saved) = set(&mut dev, Ok(true));
             assert!(result.is_err() && saved.is_none() && dev.writes.is_empty());
         }

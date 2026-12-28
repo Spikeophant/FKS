@@ -54,7 +54,15 @@ impl Tape {
         let mut start = movie.header(u16::MAX, RATE).to_vec();
         start.extend(movie.frame(picture));
         (1..LEAD).for_each(|_| start.extend(movie.same()));
-        Ok((Self { movie, bytes: start.len(), frames: LEAD, began: Duration::ZERO }, start))
+        Ok((
+            Self {
+                movie,
+                bytes: start.len(),
+                frames: LEAD,
+                began: Duration::ZERO,
+            },
+            start,
+        ))
     }
 
     /// Frames written that are not showing yet.
@@ -62,7 +70,12 @@ impl Tape {
         self.frames - (clock().saturating_sub(self.began).as_millis() / FRAME.as_millis()) as i64
     }
 
-    fn add(&mut self, panel: &mut impl Panel, clock: &impl Fn() -> Duration, record: &[u8]) -> Result<()> {
+    fn add(
+        &mut self,
+        panel: &mut impl Panel,
+        clock: &impl Fn() -> Duration,
+        record: &[u8],
+    ) -> Result<()> {
         write(panel, self.bytes, record)?;
         self.bytes += record.len();
         self.frames += 1;
@@ -72,7 +85,12 @@ impl Tape {
         Ok(())
     }
 
-    fn hold(&mut self, panel: &mut impl Panel, clock: &impl Fn() -> Duration, ahead: i64) -> Result<()> {
+    fn hold(
+        &mut self,
+        panel: &mut impl Panel,
+        clock: &impl Fn() -> Duration,
+        ahead: i64,
+    ) -> Result<()> {
         while self.ahead(clock) < ahead {
             let record = self.movie.same();
             self.add(panel, clock, &record)?;
@@ -80,7 +98,12 @@ impl Tape {
         Ok(())
     }
 
-    fn show(&mut self, panel: &mut impl Panel, clock: &impl Fn() -> Duration, picture: &[Rgb]) -> Result<()> {
+    fn show(
+        &mut self,
+        panel: &mut impl Panel,
+        clock: &impl Fn() -> Duration,
+        picture: &[Rgb],
+    ) -> Result<()> {
         let record = self.movie.frame(picture);
         // It must be whole before the screen reads it.
         let takes = (record.len() * usize::from(RATE)).div_ceil(SPEED) as i64;
@@ -99,7 +122,12 @@ impl Tape {
 fn still(size: Size, picture: &[Rgb]) -> Result<Vec<u8>> {
     let mut movie = Movie::new(size.width, size.height)
         .ok_or_else(|| Error::other(format!("GIFs cannot have the size {size:?}")))?;
-    let out = [movie.header(1, RATE).to_vec(), movie.frame(picture), movie.back()].concat();
+    let out = [
+        movie.header(1, RATE).to_vec(),
+        movie.frame(picture),
+        movie.back(),
+    ]
+    .concat();
     if out.len() > BLOCK {
         return Err(Error::other("A page does not fit in its block"));
     }
@@ -110,7 +138,10 @@ fn still(size: Size, picture: &[Rgb]) -> Result<Vec<u8>> {
 /// exactly as it was left, and there is room for others below it.
 fn kept(list: &Page, gifs: u8, plan: Plan) -> Option<Spot> {
     let bytes = usize::from(list[13]) | usize::from(list[14]) << 8 | usize::from(list[15]) << 16;
-    let spot = Spot { block: list[11], bytes };
+    let spot = Spot {
+        block: list[11],
+        bytes,
+    };
     let [ours, ..] = Frame::table(gifs, plan.total, spot);
     let fits = (plan.main + 1..plan.total).contains(&spot.block) && (1..=BLOCK).contains(&bytes);
     (fits && list[8..] == ours.bytes()[8..]).then_some(spot)
@@ -133,7 +164,10 @@ fn run(
     let gifs = gifs(&list)?;
     let mut kept = kept(&list, gifs, plan);
     let all = (gifs, plan.total);
-    let main = Spot { block: 0, bytes: usize::from(plan.main) * BLOCK };
+    let main = Spot {
+        block: 0,
+        bytes: usize::from(plan.main) * BLOCK,
+    };
     loop {
         let (mut tape, start) = Tape::new(size, &picture)?;
         // The blocks for still copies that are empty.
@@ -177,12 +211,19 @@ fn run(
                 }
             };
             // At the end from the top, so that the next start can use those below.
-            let block = if ended.is_some() { free.next_back() } else { free.next() };
+            let block = if ended.is_some() {
+                free.next_back()
+            } else {
+                free.next()
+            };
             let block = block.expect("checked above");
             tape.hold(panel, clock, LONG_LEAD)?;
             let copy = still(size, &picture)?;
             write(panel, usize::from(block) * BLOCK, &copy)?;
-            let shown = Spot { block, bytes: copy.len() };
+            let shown = Spot {
+                block,
+                bytes: copy.len(),
+            };
             switch(panel, all, shown)?;
             if let Some(ended) = ended {
                 return Ok(ended);
@@ -233,7 +274,16 @@ pub fn stream(mut next: impl FnMut(Size) -> Next, out: &mut impl Out) -> Result<
     on_screen(out, |panel, _| {
         let size = read_size(panel)?;
         let pause = std::thread::sleep;
-        ended = run(panel, size, PLAN, &mut next, &crate::is_wanted, &Moment::now, &uptime, &pause)?;
+        ended = run(
+            panel,
+            size,
+            PLAN,
+            &mut next,
+            &crate::is_wanted,
+            &Moment::now,
+            &uptime,
+            &pause,
+        )?;
         Ok(())
     })?;
     Ok(ended)
@@ -245,10 +295,20 @@ mod tests {
     use std::cell::Cell;
     use std::rc::Rc;
 
-    const SIZE: Size = Size { width: 200, height: 480 };
+    const SIZE: Size = Size {
+        width: 200,
+        height: 480,
+    };
     const SMALL: Plan = Plan { main: 3, total: 5 };
-    const TIME: Moment =
-        Moment { year: 2026, month: 12, day: 24, weekday: 4, hour: 19, minute: 5, second: 38 };
+    const TIME: Moment = Moment {
+        year: 2026,
+        month: 12,
+        day: 24,
+        weekday: 4,
+        hour: 19,
+        minute: 5,
+        second: 38,
+    };
 
     /// Plays like the screen of a QK108, and fails on what it would not survive.
     struct Player {
@@ -299,7 +359,9 @@ mod tests {
 
         /// Reads 3 frames ahead of the one that shows.
         fn play(&mut self) {
-            let Some((start, since)) = self.playing else { return };
+            let Some((start, since)) = self.playing else {
+                return;
+            };
             let head = self.flash[start..start + 8].to_vec();
             let frames = i64::from(head[6].unwrap_or(0)) << 8 | i64::from(head[7].unwrap_or(0));
             let shown = ((self.time.get() - since).as_millis() / FRAME.as_millis()) as i64;
@@ -337,19 +399,25 @@ mod tests {
                     assert_eq!(page[8], blocks);
                     if self.session {
                         let (start, _) = self.playing.unwrap();
-                        assert!(usize::from(blocks) * BLOCK <= start, "erased what is showing");
+                        assert!(
+                            usize::from(blocks) * BLOCK <= start,
+                            "erased what is showing"
+                        );
                     } else {
                         // The start of all, as in the web tool.
                         self.playing = None;
                     }
                     let end = usize::from(blocks) * BLOCK;
                     self.flash[..end].fill(None);
-                    self.time.set(self.time.get() + Duration::from_millis(137) * blocks.into());
+                    self.time
+                        .set(self.time.get() + Duration::from_millis(137) * blocks.into());
                 }
                 0x19 => {
                     let spot = &mut self.flash[at..at + usize::from(page[5])];
                     assert!(spot.iter().all(Option::is_none), "written twice");
-                    spot.iter_mut().zip(&page[8..]).for_each(|(b, new)| *b = Some(*new));
+                    spot.iter_mut()
+                        .zip(&page[8..])
+                        .for_each(|(b, new)| *b = Some(*new));
                 }
                 0x1a => {
                     assert!(!self.session && self.list[10] == SMALL.total);
@@ -370,10 +438,16 @@ mod tests {
 
     /// Every tile has two colors, so that a page is as large as can be.
     fn busy(seed: usize) -> Vec<Rgb> {
-        (0..200 * 480).map(|i| [(seed * 40) as u8, (i % 4 * 60) as u8, (i / 800) as u8]).collect()
+        (0..200 * 480)
+            .map(|i| [(seed * 40) as u8, (i % 4 * 60) as u8, (i / 800) as u8])
+            .collect()
     }
 
-    fn drive(mut player: Player, shows: usize, wanted_at: usize) -> (Result<Ended>, Player, Vec<Rgb>) {
+    fn drive(
+        mut player: Player,
+        shows: usize,
+        wanted_at: usize,
+    ) -> (Result<Ended>, Player, Vec<Rgb>) {
         let (asked, shown) = (Cell::new(0), Cell::new(0));
         let mut next = |_| {
             asked.set(asked.get() + 1);
@@ -391,7 +465,16 @@ mod tests {
         let pause = |t| time.set(time.get() + t);
         let wanted = || shown.get() >= wanted_at;
         let clock = || time.get();
-        let result = run(&mut player, SIZE, SMALL, &mut next, &wanted, &|| Ok(TIME), &clock, &pause);
+        let result = run(
+            &mut player,
+            SIZE,
+            SMALL,
+            &mut next,
+            &wanted,
+            &|| Ok(TIME),
+            &clock,
+            &pause,
+        );
         // Long enough to run off the end of what is there.
         time.set(time.get() + Duration::from_secs(600));
         if result.is_ok() {
@@ -402,7 +485,10 @@ mod tests {
 
     fn tiles(picture: &[Rgb]) -> Vec<[u8; 8]> {
         let record = Movie::new(200, 480).unwrap().frame(picture);
-        record[750..].chunks(8).map(|tile| tile.try_into().unwrap()).collect()
+        record[750..]
+            .chunks(8)
+            .map(|tile| tile.try_into().unwrap())
+            .collect()
     }
 
     #[test]
@@ -411,7 +497,12 @@ mod tests {
         assert_eq!(result.unwrap(), Ended::Stopped);
         // Main and still copies take turns. After the last block for them the
         // others are used again, and when none is left it starts over.
-        assert_eq!(player.shows[..12], [0, 3, 0, 4, 0, 3].repeat(2), "{:?}", player.shows);
+        assert_eq!(
+            player.shows[..12],
+            [0, 3, 0, 4, 0, 3].repeat(2),
+            "{:?}",
+            player.shows
+        );
         assert!(player.loads == 3, "{} {:?}", player.loads, player.shows);
         assert_ne!(player.shows.last(), Some(&0));
         assert!(player.tiles == tiles(&last));
@@ -432,7 +523,12 @@ mod tests {
         assert_eq!((result.unwrap(), player.loads), (Ended::Stopped, 1));
         assert_eq!(player.shows, [0, 4]);
         let (result, player, last) = drive(player, 2, usize::MAX);
-        assert_eq!((result.unwrap(), player.loads), (Ended::Stopped, 1), "{:?}", player.shows);
+        assert_eq!(
+            (result.unwrap(), player.loads),
+            (Ended::Stopped, 1),
+            "{:?}",
+            player.shows
+        );
         assert_eq!(player.shows, [0, 4, 0, 3]);
         assert!(player.tiles == tiles(&last));
     }
@@ -444,7 +540,10 @@ mod tests {
         assert_eq!(kept(&ours, 3, PLAN).unwrap().block, 17);
         // The page itself, no room below, outside, empty, too long.
         for (block, bytes) in [(0, 393216), (6, 49510), (18, 49510), (17, 0), (17, 65537)] {
-            assert!(kept(&list(block, bytes), 3, PLAN).is_none(), "{block} {bytes}");
+            assert!(
+                kept(&list(block, bytes), 3, PLAN).is_none(),
+                "{block} {bytes}"
+            );
         }
         // Another number of blocks, or GIFs that differ, are not from here.
         for at in [10, 16, 17, 40] {
@@ -464,9 +563,19 @@ mod tests {
     #[test]
     fn a_slow_screen_is_noticed() {
         // 7 KB per second instead of 21.
-        let slow = Player { slow: Duration::from_millis(8), lenient: true, ..player() };
+        let slow = Player {
+            slow: Duration::from_millis(8),
+            lenient: true,
+            ..player()
+        };
         // It cannot be prevented, but an error makes the caller start over.
-        assert!(drive(slow, 14, usize::MAX).0.unwrap_err().to_string().contains("in time"));
+        assert!(
+            drive(slow, 14, usize::MAX)
+                .0
+                .unwrap_err()
+                .to_string()
+                .contains("in time")
+        );
     }
 
     #[test]

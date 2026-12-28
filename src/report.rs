@@ -67,9 +67,17 @@ pub struct Board {
 /// Names come from the device, so nothing in them may format the report. A serial number
 /// in a name is left out.
 fn tame(name: &str, serial: &str) -> String {
-    let name = if serial.len() > 3 { name.replace(serial, "(serial)") } else { name.into() };
+    let name = if serial.len() > 3 {
+        name.replace(serial, "(serial)")
+    } else {
+        name.into()
+    };
     let fine = |c: char| c.is_alphanumeric() || " -_.,()/+".contains(c);
-    name.trim().chars().take(80).map(|c| if fine(c) { c } else { '?' }).collect()
+    name.trim()
+        .chars()
+        .take(80)
+        .map(|c| if fine(c) { c } else { '?' })
+        .collect()
 }
 
 /// Every wired keyboard, sorted by where it is plugged in. Sends nothing.
@@ -79,11 +87,18 @@ pub fn boards() -> Vec<Board> {
 
 /// For tests. `ask` only trusts the real place.
 pub fn boards_in(root: &Path) -> Vec<Board> {
-    let names = fs::read_dir(root).into_iter().flatten().flatten().map(|e| e.file_name().to_string_lossy().into_owned());
+    let names = fs::read_dir(root)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned());
     // Interfaces have a colon in their name.
     let mut places: Vec<_> = names.filter(|name| !name.contains(':')).collect();
     places.sort();
-    places.into_iter().filter_map(|place| board(root, place)).collect()
+    places
+        .into_iter()
+        .filter_map(|place| board(root, place))
+        .collect()
 }
 
 fn list(dir: &Path) -> Vec<fs::DirEntry> {
@@ -93,32 +108,63 @@ fn list(dir: &Path) -> Vec<fs::DirEntry> {
 }
 
 fn board(root: &Path, place: String) -> Option<Board> {
-    let get = |path: &Path| fs::read_to_string(path).unwrap_or_default().trim().to_string();
+    let get = |path: &Path| {
+        fs::read_to_string(path)
+            .unwrap_or_default()
+            .trim()
+            .to_string()
+    };
     let usb = root.join(&place);
     let mut interfaces = vec![];
-    for entry in list(&usb).into_iter().filter(|e| e.file_name().to_string_lossy().starts_with(&format!("{place}:"))) {
+    for entry in list(&usb).into_iter().filter(|e| {
+        e.file_name()
+            .to_string_lossy()
+            .starts_with(&format!("{place}:"))
+    }) {
         let dir = entry.path();
-        let kind = ["bInterfaceClass", "bInterfaceSubClass", "bInterfaceProtocol"].map(|key| get(&dir.join(key)));
+        let kind = [
+            "bInterfaceClass",
+            "bInterfaceSubClass",
+            "bInterfaceProtocol",
+        ]
+        .map(|key| get(&dir.join(key)));
         let hid = list(&dir).into_iter().filter_map(|child| {
             let descriptor = fs::read(child.path().join("report_descriptor")).ok()?;
-            let node = list(&child.path().join("hidraw")).first().map(|e| format!("/dev/{}", e.file_name().to_string_lossy()));
+            let node = list(&child.path().join("hidraw"))
+                .first()
+                .map(|e| format!("/dev/{}", e.file_name().to_string_lossy()));
             Some((descriptor, node))
         });
-        interfaces.push(Interface { number: get(&dir.join("bInterfaceNumber")), kind, hid: hid.collect() });
+        interfaces.push(Interface {
+            number: get(&dir.join("bInterfaceNumber")),
+            kind,
+            hid: hid.collect(),
+        });
     }
     // HID, and the protocol of keyboards.
-    if !interfaces.iter().any(|i| i.kind[0] == "03" && i.kind[2] == "01") {
+    if !interfaces
+        .iter()
+        .any(|i| i.kind[0] == "03" && i.kind[2] == "01")
+    {
         return None;
     }
-    let (vendor, id, serial) = (get(&usb.join("idVendor")), get(&usb.join("idProduct")), get(&usb.join("serial")));
+    let (vendor, id, serial) = (
+        get(&usb.join("idVendor")),
+        get(&usb.join("idProduct")),
+        get(&usb.join("serial")),
+    );
     let product = get(&usb.join("product"));
     let like = |want: &Usb| -> Vec<&(Vec<u8>, Option<String>)> {
         let same = interfaces.iter().filter(|i| i.number == want.interface);
-        same.flat_map(|i| &i.hid).filter(|(descriptor, _)| descriptor == want.descriptor).collect()
+        same.flat_map(|i| &i.hid)
+            .filter(|(descriptor, _)| descriptor == want.descriptor)
+            .collect()
     };
     // Some versions only differ in what the keyboard itself says. A tested one goes first.
     let known = KNOWN.iter().filter(|(_, want)| !like(want).is_empty());
-    let known = known.flat_map(|(_, want)| boards::matching(want, &vendor, &id, &product)).max_by_key(|entry| entry.tested);
+    let known = known
+        .flat_map(|(_, want)| boards::matching(want, &vendor, &id, &product))
+        .max_by_key(|entry| entry.tested);
     let family = KNOWN.iter().find(|(_, want)| like(want).len() == 1);
     Some(Board {
         supported: known,
@@ -136,7 +182,11 @@ fn board(root: &Path, place: String) -> Option<Board> {
 
 impl Board {
     pub fn name(&self) -> String {
-        let name = if self.product.is_empty() { "Keyboard without a name" } else { &self.product };
+        let name = if self.product.is_empty() {
+            "Keyboard without a name"
+        } else {
+            &self.product
+        };
         format!("{name} ({}:{})", self.vendor, self.id)
     }
 
@@ -151,7 +201,9 @@ impl Board {
 
     /// A supported family that it looks like, if it is not supported itself.
     pub fn resembles(&self) -> Option<&'static str> {
-        self.family.filter(|_| self.supported.is_none()).map(Family::name)
+        self.family
+            .filter(|_| self.supported.is_none())
+            .map(Family::name)
     }
 
     /// Whether `ask` may send anything to it. Never to 05ac, which is Apple's number, but
@@ -162,17 +214,27 @@ impl Board {
 
     /// Whether only an administrator may open it.
     pub fn locked(&self) -> bool {
-        self.node.as_ref().is_some_and(|node| crate::access::denied(Path::new(node)))
+        self.node
+            .as_ref()
+            .is_some_and(|node| crate::access::denied(Path::new(node)))
     }
 
     /// Gives this user access until it is unplugged.
     pub fn command(&self) -> Option<String> {
-        self.node.as_ref().map(|node| format!("sudo chown {} {node}", crate::access::uid()))
+        self.node
+            .as_ref()
+            .map(|node| format!("sudo chown {} {node}", crate::access::uid()))
     }
 
     /// All that a report says about it. `answer` is what `ask` returned, if it was asked.
     pub fn text(&self, answer: Option<&std::result::Result<String, String>>) -> String {
-        let or = |text: &str| if text.is_empty() { "(none)".to_string() } else { text.to_string() };
+        let or = |text: &str| {
+            if text.is_empty() {
+                "(none)".to_string()
+            } else {
+                text.to_string()
+            }
+        };
         let mut out = format!(
             "Product: {}\nMaker: {}\nUSB ID: {}:{}\nRevision: {}\nSupported: {}\nLooks like: {}\n",
             or(&self.product),
@@ -187,8 +249,15 @@ impl Board {
             },
             self.family.map_or("no supported keyboard", Family::name),
         );
-        for Interface { number, kind: [class, subclass, protocol], hid } in &self.interfaces {
-            out += &format!("Interface {number}: class {class}, subclass {subclass}, protocol {protocol}\n");
+        for Interface {
+            number,
+            kind: [class, subclass, protocol],
+            hid,
+        } in &self.interfaces
+        {
+            out += &format!(
+                "Interface {number}: class {class}, subclass {subclass}, protocol {protocol}\n"
+            );
             for (descriptor, _) in hid {
                 out += &format!("  HID descriptor: {}\n", hex(descriptor));
             }
@@ -239,7 +308,8 @@ pub fn ask(board: &Board) -> Result<String> {
             let mut dev = crate::semitek::Device::at(node, turn)?;
             same()?;
             // Its errors quote packets, which could be key presses.
-            let id = crate::semitek::identify(&mut dev).map_err(|_| Error::other("It did not answer as expected"))?;
+            let id = crate::semitek::identify(&mut dev)
+                .map_err(|_| Error::other("It did not answer as expected"))?;
             Ok(format!("model {}, firmware {:08x}", id.model, id.firmware))
         }
     }
@@ -247,7 +317,8 @@ pub fn ask(board: &Board) -> Result<String> {
 
 /// The model and firmware in the answer to 8f, as keyboards.json has them.
 fn gk68(page: &crate::Page) -> Result<String> {
-    let (model, firmware) = crate::numbers(page).ok_or_else(|| Error::other("It did not answer as expected"))?;
+    let (model, firmware) =
+        crate::numbers(page).ok_or_else(|| Error::other("It did not answer as expected"))?;
     Ok(format!("model {model}, firmware {firmware:04x}"))
 }
 
@@ -265,7 +336,9 @@ mod tests {
 
     impl Tree {
         fn new(name: &str) -> Self {
-            let tree = Self(std::env::temp_dir().join(format!("gk68-report-{name}-{}", std::process::id())));
+            let tree = Self(
+                std::env::temp_dir().join(format!("gk68-report-{name}-{}", std::process::id())),
+            );
             fs::create_dir_all(&tree.0).unwrap();
             tree
         }
@@ -277,14 +350,24 @@ mod tests {
                 fs::create_dir_all(path.parent().unwrap()).unwrap();
                 fs::write(path, data).unwrap();
             };
-            for (file, text) in
-                [("idVendor", ids[0]), ("idProduct", ids[1]), ("product", ids[2]), ("bcdDevice", "0100"), ("serial", "SECRET99")]
-            {
+            for (file, text) in [
+                ("idVendor", ids[0]),
+                ("idProduct", ids[1]),
+                ("product", ids[2]),
+                ("bcdDevice", "0100"),
+                ("serial", "SECRET99"),
+            ] {
                 write(usb.join(file), format!("{text}\n").as_bytes());
             }
-            for (number, kind, data) in [("00", "01", &[5u8, 1][..]), (interface, "00", descriptor)] {
+            for (number, kind, data) in [("00", "01", &[5u8, 1][..]), (interface, "00", descriptor)]
+            {
                 let dir = usb.join(format!("{place}:1.{number}"));
-                for (file, text) in [("bInterfaceNumber", number), ("bInterfaceClass", "03"), ("bInterfaceSubClass", "00"), ("bInterfaceProtocol", kind)] {
+                for (file, text) in [
+                    ("bInterfaceNumber", number),
+                    ("bInterfaceClass", "03"),
+                    ("bInterfaceSubClass", "00"),
+                    ("bInterfaceProtocol", kind),
+                ] {
                     write(dir.join(file), text.as_bytes());
                 }
                 write(dir.join("0003:1.1/report_descriptor"), data);
@@ -302,16 +385,35 @@ mod tests {
     #[test]
     fn a_renamed_keyboard_is_recognized() {
         let tree = Tree::new("renamed");
-        tree.plug("3-1", ["1234", "5678", "Copy SECRET99 | `x`\n# y"], "02", crate::DESC);
+        tree.plug(
+            "3-1",
+            ["1234", "5678", "Copy SECRET99 | `x`\n# y"],
+            "02",
+            crate::DESC,
+        );
         let board = tree.only();
-        assert_eq!((board.supported(), board.resembles()), (None, Some("Skyloong GK68 HE")));
+        assert_eq!(
+            (board.supported(), board.resembles()),
+            (None, Some("Skyloong GK68 HE"))
+        );
         assert!(board.askable());
         assert_eq!(board.node.as_deref(), Some("/dev/hidraw02"));
         let text = board.text(None);
-        assert!(text.contains("Product: Copy (serial) ? ?x??? y\n"), "{text}");
-        assert!(text.contains("USB ID: 1234:5678\n") && text.contains(&hex(crate::DESC)) && text.contains("not asked"));
+        assert!(
+            text.contains("Product: Copy (serial) ? ?x??? y\n"),
+            "{text}"
+        );
+        assert!(
+            text.contains("USB ID: 1234:5678\n")
+                && text.contains(&hex(crate::DESC))
+                && text.contains("not asked")
+        );
         assert!(!text.contains("SECRET99") && !text.contains("hidraw") && !text.contains("3-1"));
-        assert!(board.text(Some(&Ok("model 5".into()))).contains("firmware: model 5\n"));
+        assert!(
+            board
+                .text(Some(&Ok("model 5".into())))
+                .contains("firmware: model 5\n")
+        );
     }
 
     #[test]
@@ -325,11 +427,29 @@ mod tests {
             (["1234", "5678", "A"], "01", crate::DESC, false, false),
             (["1234", "5678", "A"], "02", &longer[..], false, false),
             (["1234", "5678", "A"], "01", via.descriptor, true, true),
-            (["1234", "5678", "A"], "01", crate::semitek::SEMITEK.descriptor, true, true),
+            (
+                ["1234", "5678", "A"],
+                "01",
+                crate::semitek::SEMITEK.descriptor,
+                true,
+                true,
+            ),
             // Never the K6, whatever it looks like.
-            (["05ac", "024f", "Keychron K6"], "01", via.descriptor, true, false),
+            (
+                ["05ac", "024f", "Keychron K6"],
+                "01",
+                via.descriptor,
+                true,
+                false,
+            ),
             // Supported ones have their own pages.
-            ([&ours.vendor, &ours.id, &ours.product], "01", via.descriptor, false, false),
+            (
+                [&ours.vendor, &ours.id, &ours.product],
+                "01",
+                via.descriptor,
+                false,
+                false,
+            ),
         ]
         .into_iter()
         .enumerate()
@@ -337,7 +457,11 @@ mod tests {
             let tree = Tree::new(&format!("exact{n}"));
             tree.plug("1-2", ids, interface, descriptor);
             let board = tree.only();
-            assert_eq!((board.resembles().is_some(), board.askable()), (resembles, askable), "{n}");
+            assert_eq!(
+                (board.resembles().is_some(), board.askable()),
+                (resembles, askable),
+                "{n}"
+            );
             if !askable {
                 assert!(ask(&board).unwrap_err().to_string().contains("not asked"));
             }

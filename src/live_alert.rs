@@ -55,7 +55,11 @@ pub fn begin(
         return Ok(Begun::Lit);
     };
     let back = (0..ATTEMPTS).any(|_| write_checked(dev, &undo, &original, &pause).is_ok());
-    let what = if back { "the lighting from before is back" } else { "NOT put back yet" };
+    let what = if back {
+        "the lighting from before is back"
+    } else {
+        "NOT put back yet"
+    };
     Err(Error::other(format!("The alert did not work, {what}: {e}")))
 }
 
@@ -105,12 +109,20 @@ mod tests {
     }
 
     fn sim(rgb: [u8; 7]) -> Sim {
-        Sim { rgb, writes: 0, ignored: vec![], other_model: false }
+        Sim {
+            rgb,
+            writes: 0,
+            ignored: vec![],
+            other_model: false,
+        }
     }
 
     impl Port for Sim {
         fn query(&mut self, h: Header) -> Result<Page> {
-            assert!([0x8f, 0x87].contains(&h[0]), "only identity and lighting are read");
+            assert!(
+                [0x8f, 0x87].contains(&h[0]),
+                "only identity and lighting are read"
+            );
             let mut page = fixture(h)?;
             match h[0] {
                 0x87 => page[1..8].copy_from_slice(&self.rgb),
@@ -180,27 +192,47 @@ mod tests {
             assert_eq!((begun.unwrap(), file, dev.writes), (Begun::Off, None, 0));
         }
         let file = start(&mut sim(RAIN)).1.unwrap();
-        let mut dev = Sim { other_model: true, ..sim(RAIN) };
+        let mut dev = Sim {
+            other_model: true,
+            ..sim(RAIN)
+        };
         assert!(start(&mut dev).0.is_err());
         assert!(end(&mut dev, &file, |_| ()).is_err());
         assert_eq!(dev.writes, 0);
         let mut dev = sim(RAIN);
-        assert!(begin(&mut dev, "#50dc78", |_| Err(Error::other("disk full")), |_| ()).is_err());
+        assert!(
+            begin(
+                &mut dev,
+                "#50dc78",
+                |_| Err(Error::other("disk full")),
+                |_| ()
+            )
+            .is_err()
+        );
         assert_eq!(dev.writes, 0);
     }
 
     #[test]
     fn a_failed_write_is_undone_or_reported() {
-        let mut dev = Sim { ignored: vec![1], ..sim(RAIN) };
+        let mut dev = Sim {
+            ignored: vec![1],
+            ..sim(RAIN)
+        };
         let (begun, _) = start(&mut dev);
         assert!(begun.unwrap_err().to_string().contains("is back"));
         assert_eq!((dev.rgb, dev.writes), (RAIN, 2));
         // The first attempt to put it back does nothing.
-        let mut dev = Sim { ignored: vec![2], ..sim(RAIN) };
+        let mut dev = Sim {
+            ignored: vec![2],
+            ..sim(RAIN)
+        };
         let file = start(&mut dev).1.unwrap();
         assert_eq!(end(&mut dev, &file, |_| ()).unwrap(), Ended::Back);
         assert_eq!((dev.rgb, dev.writes), (RAIN, 3));
-        let mut dev = Sim { ignored: vec![2, 3], ..sim(RAIN) };
+        let mut dev = Sim {
+            ignored: vec![2, 3],
+            ..sim(RAIN)
+        };
         let file = start(&mut dev).1.unwrap();
         assert!(end(&mut dev, &file, |_| ()).is_err());
     }

@@ -41,12 +41,20 @@ fn usb(keyboard: Keyboard) -> &'static gk68::Usb {
 
 /// Those that only an administrator may open. Only looks at the permissions.
 pub fn locked(plugged: &[Keyboard]) -> Vec<Keyboard> {
-    plugged.iter().copied().filter(|&keyboard| access::locked(usb(keyboard))).collect()
+    plugged
+        .iter()
+        .copied()
+        .filter(|&keyboard| access::locked(usb(keyboard)))
+        .collect()
 }
 
 /// Those that are only read, since nobody tested their version yet.
 pub fn untested(plugged: &[Keyboard]) -> Vec<Keyboard> {
-    plugged.iter().copied().filter(|&keyboard| gk68::boards::only_read(usb(keyboard))).collect()
+    plugged
+        .iter()
+        .copied()
+        .filter(|&keyboard| gk68::boards::only_read(usb(keyboard)))
+        .collect()
 }
 
 /// There once the user agreed to changes on this keyboard.
@@ -68,7 +76,9 @@ pub fn accepted() -> Vec<Keyboard> {
 impl App {
     /// Whether the keyboard on display cannot be opened.
     pub fn is_locked(&self) -> bool {
-        self.plugged.first().is_some_and(|keyboard| self.locked.contains(keyboard))
+        self.plugged
+            .first()
+            .is_some_and(|keyboard| self.locked.contains(keyboard))
     }
 
     pub fn access(&mut self, edit: Edit) -> Task<Message> {
@@ -79,8 +89,12 @@ impl App {
                 // The dialog waits for the user, so not on a thread that others need.
                 let (tell, told) = iced::futures::channel::oneshot::channel();
                 return Task::future(async move {
-                    std::thread::spawn(move || tell.send(access::install().map_err(|e| e.to_string())));
-                    let result = told.await.unwrap_or_else(|_| Err("Asking for the password stopped early".into()));
+                    std::thread::spawn(move || {
+                        tell.send(access::install().map_err(|e| e.to_string()))
+                    });
+                    let result = told
+                        .await
+                        .unwrap_or_else(|_| Err("Asking for the password stopped early".into()));
                     Message::Access(Edit::Ended(result))
                 });
             }
@@ -92,7 +106,11 @@ impl App {
             }
             Edit::Untested(list) => self.untested = list,
             Edit::Locked(list) => {
-                let opened = self.is_locked() && self.plugged.first().is_some_and(|keyboard| !list.contains(keyboard));
+                let opened = self.is_locked()
+                    && self
+                        .plugged
+                        .first()
+                        .is_some_and(|keyboard| !list.contains(keyboard));
                 // Looked at again after the read that is about to fail. This comes every second.
                 if opened && self.reading() {
                     return Task::none();
@@ -119,13 +137,20 @@ impl App {
         self.accepted.push(keyboard);
         // In a task, so tests leave no file. If it fails, they are asked once more.
         let remember = async move { _ = accepted_file(keyboard).and_then(std::fs::File::create) };
-        Task::batch([Task::perform(remember, |()| Message::Nothing), self.write(order)])
+        Task::batch([
+            Task::perform(remember, |()| Message::Nothing),
+            self.write(order),
+        ])
     }
 }
 
 /// In place of the keyboard, while it cannot be opened.
 pub fn view(app: &App) -> Element<'_, Message> {
-    let who = if access::by_seat() { "whoever is logged in at this computer" } else { "your user account" };
+    let who = if access::by_seat() {
+        "whoever is logged in at this computer"
+    } else {
+        "your user account"
+    };
     let mut ask = column![
         heading(format!("Allow access to the {}", app.keyboard.name())),
         text(format!(
@@ -147,12 +172,23 @@ pub fn view(app: &App) -> Element<'_, Message> {
             .push(text(e.as_str()).size(14).color(ERROR))
             .push(row![primary("Try again", Message::Access(Edit::Allow))]),
     };
-    let commands = container(text(access::commands()).size(12).font(Font::MONOSPACE)).padding(12).width(Fill).style(|_| panel(BG));
+    let commands = container(text(access::commands()).size(12).font(Font::MONOSPACE))
+        .padding(12)
+        .width(Fill)
+        .style(|_| panel(BG));
     let terminal = column![
         heading("Or do it in a terminal"),
         commands,
-        row![plain(if app.copied { "Copied" } else { "Copy" }, Some(Message::Access(Edit::Copy)))],
-        text(format!("To take the access back, delete {} and restart.", access::PATH)).size(13).color(MUTED),
+        row![plain(
+            if app.copied { "Copied" } else { "Copy" },
+            Some(Message::Access(Edit::Copy))
+        )],
+        text(format!(
+            "To take the access back, delete {} and restart.",
+            access::PATH
+        ))
+        .size(13)
+        .color(MUTED),
     ];
     iced::widget::scrollable(column![card(ask), card(terminal)].spacing(18)).into()
 }
@@ -190,5 +226,7 @@ pub fn question(app: &App) -> Option<Element<'_, Message>> {
     .max_width(520)
     .style(|_| panel(EDGE));
     let shade = Color { a: 0.75, ..BG };
-    Some(opaque(center(window).style(move |_| container::background(shade))))
+    Some(opaque(
+        center(window).style(move |_| container::background(shade)),
+    ))
 }

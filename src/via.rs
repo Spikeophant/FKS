@@ -1,10 +1,10 @@
 //! Reads keyboards that speak VIA, QMK's configuration protocol. `Read` has no
 //! variant that changes anything. Changes need a `live_via::Write`.
 //! Source: quantum/via.c and quantum/keycodes.h in qmk_firmware, 2026-12-24.
+use crate::boards::Pass;
 use crate::decode::usage;
 use crate::live_via::Write;
 use crate::screen::{Frame, LCD};
-use crate::boards::Pass;
 use crate::{Page, Result, Usb, find, state_dir, take_turn};
 use std::ffi::{CString, c_int, c_void};
 use std::io::Error;
@@ -101,8 +101,14 @@ enum Kind {
     Protocol,
     Firmware,
     Layers,
-    Keys { offset: u16, len: u8 },
-    Knob { layer: u8, clockwise: bool },
+    Keys {
+        offset: u16,
+        len: u8,
+    },
+    Knob {
+        layer: u8,
+        clockwise: bool,
+    },
     Light(Light),
     /// The same before VIA 11, for rgblight.
     OldLight(Light),
@@ -142,8 +148,12 @@ impl Read {
             return Some(Ok(*reply));
         }
         // Only this one repeats the rest of a refused request unchanged.
-        (reply[0] == 0xff && reply[1..] == request[1..])
-            .then(|| Err(Error::other(format!("The keyboard does not support {:?}", self.0))))
+        (reply[0] == 0xff && reply[1..] == request[1..]).then(|| {
+            Err(Error::other(format!(
+                "The keyboard does not support {:?}",
+                self.0
+            )))
+        })
     }
 }
 
@@ -152,7 +162,11 @@ pub trait Link {
     fn write(&mut self, what: &Write) -> Result<()>;
 }
 
-#[link(name = "libhidapi-hidraw.so.0", kind = "dylib", modifiers = "+verbatim")]
+#[link(
+    name = "libhidapi-hidraw.so.0",
+    kind = "dylib",
+    modifiers = "+verbatim"
+)]
 unsafe extern "C" {
     fn hid_write(dev: *mut c_void, buf: *const u8, len: usize) -> c_int;
     fn hid_read_timeout(dev: *mut c_void, buf: *mut u8, len: usize, ms: c_int) -> c_int;
@@ -176,7 +190,11 @@ impl Device {
     /// Has no keyboard behind it, and may change nothing.
     #[cfg(test)]
     pub(crate) fn unplugged() -> Self {
-        Self { ptr: std::ptr::null_mut(), _turn: None, pass: Pass::none() }
+        Self {
+            ptr: std::ptr::null_mut(),
+            _turn: None,
+            pass: Pass::none(),
+        }
     }
 
     pub fn open(board: &Board) -> Result<Self> {
@@ -205,13 +223,18 @@ impl Device {
                 "Cannot open {node}. Is access to the {name} allowed? See the README"
             )));
         }
-        Ok(Self { ptr, _turn: turn, pass: Pass::none() })
+        Ok(Self {
+            ptr,
+            _turn: turn,
+            pass: Pass::none(),
+        })
     }
 
     fn next<const N: usize>(&self, wait: Duration) -> Result<Option<[u8; N]>> {
         let mut out = [0; N];
         // Handle stays open and the buffer spans the full transfer.
-        let got = unsafe { hid_read_timeout(self.ptr, out.as_mut_ptr(), N, wait.as_millis() as c_int) };
+        let got =
+            unsafe { hid_read_timeout(self.ptr, out.as_mut_ptr(), N, wait.as_millis() as c_int) };
         match got {
             0 => Ok(None),
             n if n == N as c_int => Ok(Some(out)),
@@ -263,7 +286,9 @@ impl Device {
         loop {
             let left = end.saturating_duration_since(Instant::now());
             if left.is_zero() {
-                return Err(Error::other("The keyboard did not answer. Is it switched to wired?"));
+                return Err(Error::other(
+                    "The keyboard did not answer. Is it switched to wired?",
+                ));
             }
             if let Some(answer) = self.next(left)?.and_then(|reply| answer(&reply)) {
                 return answer;
@@ -297,7 +322,8 @@ impl crate::screen::Panel for Lcd {
         self.keyboard.check(None)?;
         self.dev.pass.check(None)?;
         // Erasing may take a while to answer.
-        self.dev.exchange(frame.bytes(), 5 * TIMEOUT, |reply| frame.answer(reply))
+        self.dev
+            .exchange(frame.bytes(), 5 * TIMEOUT, |reply| frame.answer(reply))
     }
 }
 
@@ -330,7 +356,12 @@ fn layers(dev: &mut impl Link, board: &Board, count: u8) -> Result<Vec<Vec<u16>>
         let reply = dev.read(Read(Kind::Keys { offset, len }))?;
         data.extend_from_slice(&reply[4..4 + usize::from(len)]);
     }
-    let words = |layer: &[u8]| layer.chunks(2).map(|b| u16::from_be_bytes([b[0], b[1]])).collect();
+    let words = |layer: &[u8]| {
+        layer
+            .chunks(2)
+            .map(|b| u16::from_be_bytes([b[0], b[1]]))
+            .collect()
+    };
     Ok(data.chunks(size).map(words).collect())
 }
 
@@ -339,7 +370,9 @@ fn knob(dev: &mut impl Link, count: u8) -> Result<Vec<[u16; 2]>> {
         let reply = dev.read(Read(Kind::Knob { layer, clockwise }))?;
         Ok(u16::from_be_bytes([reply[4], reply[5]]))
     };
-    (0..count).map(|layer| Ok([turn(layer, false)?, turn(layer, true)?])).collect()
+    (0..count)
+        .map(|layer| Ok([turn(layer, false)?, turn(layer, true)?]))
+        .collect()
 }
 
 pub(crate) fn read_lighting(dev: &mut impl Link, board: &Board) -> Result<Lighting> {
@@ -377,30 +410,40 @@ pub(crate) fn identify(dev: &mut impl Link) -> Result<(u16, Option<u32>)> {
     let protocol = u16::from_be_bytes([reply[1], reply[2]]);
     // Lighting by channel came with version 11.
     if !(9..=13).contains(&protocol) {
-        return Err(Error::other(format!("Unknown VIA protocol version {protocol}")));
+        return Err(Error::other(format!(
+            "Unknown VIA protocol version {protocol}"
+        )));
     }
     if protocol < 11 {
         return Ok((protocol, None));
     }
     let reply = dev.read(Read(Kind::Firmware))?;
-    Ok((protocol, Some(u32::from_be_bytes([reply[2], reply[3], reply[4], reply[5]]))))
+    Ok((
+        protocol,
+        Some(u32::from_be_bytes([reply[2], reply[3], reply[4], reply[5]])),
+    ))
 }
 
 pub fn read(dev: &mut impl Link, board: &Board) -> Result<State> {
     let (protocol, firmware) = identify(dev)?;
     if board.old && protocol != 9 {
         return Err(Error::other(format!(
-            "This {} has VIA {protocol} and not 9, so its keys may be numbered differently", board.usb.name
+            "This {} has VIA {protocol} and not 9, so its keys may be numbered differently",
+            board.usb.name
         )));
     }
     let firmware = firmware.unwrap_or(0);
     let count = dev.read(Read(Kind::Layers))?[1];
     if !(1..=32).contains(&count) {
-        return Err(Error::other(format!("Unexpected number of layers: {count}")));
+        return Err(Error::other(format!(
+            "Unexpected number of layers: {count}"
+        )));
     }
     let keys = layers(dev, board, count)?;
     if layers(dev, board, count)? != keys {
-        return Err(Error::other("Two reads of the keys disagree. Is VIA open in a browser?"));
+        return Err(Error::other(
+            "Two reads of the keys disagree. Is VIA open in a browser?",
+        ));
     }
     Ok(State {
         protocol,
@@ -453,22 +496,62 @@ pub fn keycode(code: u16, custom: &[&str]) -> String {
         1 => "(below)".into(),
         4..=82 | 101 | 104..=115 | 224..=231 => usage(low),
         0xa5..=0xc2 => [
-            "Power", "Sleep", "Wake", "Mute", "Volume up", "Volume down", "Next", "Previous",
-            "Stop", "Play/pause", "Media player", "Eject", "Mail", "Calculator", "Computer",
-            "Search", "Browser home", "Back", "Forward", "Browser stop", "Refresh", "Favorites",
-            "Fast forward", "Rewind", "Screen brighter", "Screen dimmer", "Control panel",
-            "Assistant", "Mission Control", "Launchpad",
+            "Power",
+            "Sleep",
+            "Wake",
+            "Mute",
+            "Volume up",
+            "Volume down",
+            "Next",
+            "Previous",
+            "Stop",
+            "Play/pause",
+            "Media player",
+            "Eject",
+            "Mail",
+            "Calculator",
+            "Computer",
+            "Search",
+            "Browser home",
+            "Back",
+            "Forward",
+            "Browser stop",
+            "Refresh",
+            "Favorites",
+            "Fast forward",
+            "Rewind",
+            "Screen brighter",
+            "Screen dimmer",
+            "Control panel",
+            "Assistant",
+            "Mission Control",
+            "Launchpad",
         ][usize::from(low - 0xa5)]
         .into(),
         0xcd..=0xdc => [
-            "Mouse up", "Mouse down", "Mouse left", "Mouse right", "Left click", "Right click",
-            "Middle click", "Mouse 4", "Mouse 5", "Mouse 6", "Mouse 7", "Mouse 8", "Wheel up",
-            "Wheel down", "Wheel left", "Wheel right",
+            "Mouse up",
+            "Mouse down",
+            "Mouse left",
+            "Mouse right",
+            "Left click",
+            "Right click",
+            "Middle click",
+            "Mouse 4",
+            "Mouse 5",
+            "Mouse 6",
+            "Mouse 7",
+            "Mouse 8",
+            "Wheel up",
+            "Wheel down",
+            "Wheel left",
+            "Wheel right",
         ][usize::from(low - 0xcd)]
         .into(),
         0x0100..=0x1fff => {
             let names = ["Ctrl", "Shift", "Alt", "Super"];
-            let held = (0..4).filter(|i| code >> (8 + i) & 1 == 1).map(|i| names[i]);
+            let held = (0..4)
+                .filter(|i| code >> (8 + i) & 1 == 1)
+                .map(|i| names[i]);
             let side = if code & 0x1000 != 0 { "Right " } else { "" };
             let held: Vec<_> = held.collect();
             format!("{side}{}+{}", held.join("+"), keycode(low.into(), custom))
@@ -486,15 +569,33 @@ pub fn keycode(code: u16, custom: &[&str]) -> String {
         0x7013 => "Toggle NKRO".into(),
         0x7700..=0x777f => format!("Macro {}", low),
         0x7820..=0x782a => [
-            "Light on/off", "Next effect", "Previous effect", "Hue up", "Hue down",
-            "Saturation up", "Saturation down", "Light brighter", "Light dimmer", "Effect faster",
+            "Light on/off",
+            "Next effect",
+            "Previous effect",
+            "Hue up",
+            "Hue down",
+            "Saturation up",
+            "Saturation down",
+            "Light brighter",
+            "Light dimmer",
+            "Effect faster",
             "Effect slower",
         ][usize::from(low - 0x20)]
         .into(),
         0x7840..=0x784c => [
-            "Light on", "Light off", "Light on/off", "Next effect", "Previous effect", "Hue up",
-            "Hue down", "Saturation up", "Saturation down", "Light brighter", "Light dimmer",
-            "Effect faster", "Effect slower",
+            "Light on",
+            "Light off",
+            "Light on/off",
+            "Next effect",
+            "Previous effect",
+            "Hue up",
+            "Hue down",
+            "Saturation up",
+            "Saturation down",
+            "Light brighter",
+            "Light dimmer",
+            "Effect faster",
+            "Effect slower",
         ][usize::from(low - 0x40)]
         .into(),
         0x7c00 => "BOOTLOADER".into(),
@@ -507,11 +608,20 @@ pub fn keycode(code: u16, custom: &[&str]) -> String {
 }
 
 pub fn render(state: &State, board: &Board) -> String {
-    let State { protocol, firmware, .. } = state;
-    let mut out = format!("{}, VIA protocol {protocol}, firmware {firmware:08x}\n", board.usb.name);
+    let State {
+        protocol, firmware, ..
+    } = state;
+    let mut out = format!(
+        "{}, VIA protocol {protocol}, firmware {firmware:08x}\n",
+        board.usb.name
+    );
     match &state.lighting {
         Ok(l) => {
-            let name = board.effects.get(usize::from(l.effect)).copied().unwrap_or("unknown");
+            let name = board
+                .effects
+                .get(usize::from(l.effect))
+                .copied()
+                .unwrap_or("unknown");
             out += &format!(
                 "Lighting: {name} (effect {}), brightness {}, speed {}, hue {}, saturation {}\n",
                 l.effect, l.brightness, l.speed, l.hue, l.saturation
@@ -527,9 +637,15 @@ pub fn render(state: &State, board: &Board) -> String {
     }
     for (n, layer) in state.layers.iter().enumerate() {
         out += &format!("\nLayer {n} {}\n", board.layers.get(n).unwrap_or(&""));
-        let at = |&(row, col): &(u8, u8)| layer[usize::from(row) * usize::from(board.cols) + usize::from(col)];
+        let at = |&(row, col): &(u8, u8)| {
+            layer[usize::from(row) * usize::from(board.cols) + usize::from(col)]
+        };
         let turns = state.knob.as_ref().ok().map(|knob| knob[n]);
-        if board.keys.iter().flat_map(|row| row.iter()).all(|key| at(key) <= 1)
+        if board
+            .keys
+            .iter()
+            .flat_map(|row| row.iter())
+            .all(|key| at(key) <= 1)
             && turns.is_none_or(|t| t.iter().all(|&code| code <= 1))
         {
             out += "  nothing assigned\n";
@@ -569,7 +685,14 @@ mod tests {
         // Q on layer 0, a lighting key at the very last place of layer 3.
         memory[(16 + 1) * 2 + 1] = 20;
         memory[SIZE * 4 - 2..].copy_from_slice(&[0x78, 0x42]);
-        Sim { memory, layers: 4, protocol: 12, knob: true, drifts: None, reads: 0 }
+        Sim {
+            memory,
+            layers: 4,
+            protocol: 12,
+            knob: true,
+            drifts: None,
+            reads: 0,
+        }
     }
 
     impl Link for Sim {
@@ -616,25 +739,50 @@ mod tests {
     #[test]
     fn reads_every_layer_the_knob_and_the_lighting() {
         let state = read(&mut sim(), &IF68).unwrap();
-        assert_eq!((state.protocol, state.firmware, state.layers.len()), (12, 0x102, 4));
+        assert_eq!(
+            (state.protocol, state.firmware, state.layers.len()),
+            (12, 0x102, 4)
+        );
         assert!(state.layers.iter().all(|layer| layer.len() == 80));
         assert_eq!((state.layers[0][17], state.layers[3][79]), (20, 0x7842));
         assert_eq!(state.knob, Ok(vec![[0xaa, 0xa9]; 4]));
-        let lighting = Lighting { brightness: 80, effect: 24, speed: 128, hue: 7, saturation: 9 };
+        let lighting = Lighting {
+            brightness: 80,
+            effect: 24,
+            speed: 128,
+            hue: 7,
+            saturation: 9,
+        };
         assert_eq!(state.lighting, Ok(lighting));
         let text = render(&state, &IF68);
         assert!(text.contains("raindrops (effect 24)") && text.contains("None | Q | None"));
-        assert!(text.contains("Knob left: Volume down, right: Volume up"), "{text}");
+        assert!(
+            text.contains("Knob left: Volume down, right: Volume up"),
+            "{text}"
+        );
     }
 
     #[test]
     fn an_old_keyboard() {
         use crate::ut472::UT472;
-        let state = read(&mut Sim { protocol: 9, ..sim() }, &UT472).unwrap();
+        let state = read(
+            &mut Sim {
+                protocol: 9,
+                ..sim()
+            },
+            &UT472,
+        )
+        .unwrap();
         // The simulated one would have told about a knob.
         assert!(state.knob.is_err() && state.firmware == 0);
         assert!(state.layers.len() == 4 && state.layers.iter().all(|layer| layer.len() == 48));
-        let lighting = Lighting { brightness: 79, effect: 5, speed: 2, hue: 6, saturation: 8 };
+        let lighting = Lighting {
+            brightness: 79,
+            effect: 5,
+            speed: 2,
+            hue: 6,
+            saturation: 8,
+        };
         assert_eq!(state.lighting, Ok(lighting));
         assert!(!render(&state, &UT472).contains("Knob"));
         // Another firmware may have other numbers.
@@ -646,10 +794,20 @@ mod tests {
         use crate::ut472::UT472;
         // What a stock UT47.2 held on 2026-12-25, and what QMK's layout has there.
         for (code, name) in [
-            (0x0014, "Q"), (0x432b, "Layer 3 / Tab"), (0x0235, "Shift+Grave"), (0x5cd9, "Shift / Enter"),
-            (0x5102, "Hold layer 2"), (0x5cc2, "Light on/off"), (0x5cc3, "Next effect"),
-            (0x5cc9, "Light brighter"), (0x5cca, "Light dimmer"), (0x5c00, "BOOTLOADER"),
-            (0xf0, "Mouse up"), (0xf1, "Mouse down"), (0xf2, "Mouse left"), (0xf3, "Mouse right"),
+            (0x0014, "Q"),
+            (0x432b, "Layer 3 / Tab"),
+            (0x0235, "Shift+Grave"),
+            (0x5cd9, "Shift / Enter"),
+            (0x5102, "Hold layer 2"),
+            (0x5cc2, "Light on/off"),
+            (0x5cc3, "Next effect"),
+            (0x5cc9, "Light brighter"),
+            (0x5cca, "Light dimmer"),
+            (0x5c00, "BOOTLOADER"),
+            (0xf0, "Mouse up"),
+            (0xf1, "Mouse down"),
+            (0xf2, "Mouse left"),
+            (0xf3, "Mouse right"),
         ] {
             assert_eq!(UT472.name(code), name);
         }
@@ -657,26 +815,58 @@ mod tests {
         for code in [0x5220, 0x5cde, 0x7820, 0x7c00] {
             assert_eq!(UT472.name(code), format!("0x{code:04x}"));
         }
-        assert_eq!((IF68.name(0x7c00), IF68.name(0x5102)), ("BOOTLOADER".into(), "0x5102".into()));
+        assert_eq!(
+            (IF68.name(0x7c00), IF68.name(0x5102)),
+            ("BOOTLOADER".into(), "0x5102".into())
+        );
     }
 
     #[test]
     fn a_missing_part_does_not_hide_the_rest() {
-        let state = read(&mut Sim { knob: false, protocol: 10, ..sim() }, &IF68).unwrap();
-        assert!(state.knob.as_ref().unwrap_err().contains("does not support"));
+        let state = read(
+            &mut Sim {
+                knob: false,
+                protocol: 10,
+                ..sim()
+            },
+            &IF68,
+        )
+        .unwrap();
+        assert!(
+            state
+                .knob
+                .as_ref()
+                .unwrap_err()
+                .contains("does not support")
+        );
         assert!(state.lighting.as_ref().unwrap_err().contains("too old"));
         let text = render(&state, &IF68);
-        assert!(text.contains(" | Q | ") && text.contains("Layer 1 Mac\n  nothing assigned"), "{text}");
+        assert!(
+            text.contains(" | Q | ") && text.contains("Layer 1 Mac\n  nothing assigned"),
+            "{text}"
+        );
     }
 
     #[test]
     fn odd_replies_are_errors() {
         for mut dev in [
-            Sim { protocol: 0, ..sim() },
-            Sim { protocol: 99, ..sim() },
+            Sim {
+                protocol: 0,
+                ..sim()
+            },
+            Sim {
+                protocol: 99,
+                ..sim()
+            },
             Sim { layers: 0, ..sim() },
-            Sim { layers: 200, ..sim() },
-            Sim { drifts: Some(10), ..sim() },
+            Sim {
+                layers: 200,
+                ..sim()
+            },
+            Sim {
+                drifts: Some(10),
+                ..sim()
+            },
         ] {
             assert!(read(&mut dev, &IF68).is_err());
         }
@@ -684,12 +874,25 @@ mod tests {
 
     #[test]
     fn requests_only_read_and_answers_must_match() {
-        let keys = Read(Kind::Keys { offset: 0x0123, len: 28 });
+        let keys = Read(Kind::Keys {
+            offset: 0x0123,
+            len: 28,
+        });
         assert_eq!(keys.bytes().0[..5], [0x12, 1, 0x23, 28, 0]);
-        let knob = |clockwise| Read(Kind::Knob { layer: 2, clockwise });
+        let knob = |clockwise| {
+            Read(Kind::Knob {
+                layer: 2,
+                clockwise,
+            })
+        };
         assert_eq!(knob(true).bytes().0[..5], [0x14, 2, 0, 1, 0]);
         // An answer to another page or direction is not ours.
-        let other = Read(Kind::Keys { offset: 0x0140, len: 28 }).bytes().0;
+        let other = Read(Kind::Keys {
+            offset: 0x0140,
+            len: 28,
+        })
+        .bytes()
+        .0;
         assert!(keys.answer(&other).is_none());
         assert!(knob(true).answer(&knob(false).bytes().0).is_none());
         let mut refused = keys.bytes().0;

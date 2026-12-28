@@ -1,9 +1,13 @@
 //! Command line. The work is in the library.
-use gk68::snapshot::capture;
-use gk68::{Device, Result, backup_path, discover, dynamic_light, hex, identity, load, save};
-use gk68::{boards, chatter, decode, diff, keymap, live, live_debounce, live_keymap, live_macro, live_options, live_profile, live_switch, live_theme, live_via, rgb, screen, semitek, snapshot, theme, via};
 use gk68::if68::IF68;
+use gk68::snapshot::capture;
 use gk68::ut472::UT472;
+use gk68::{Device, Result, backup_path, discover, dynamic_light, hex, identity, load, save};
+use gk68::{
+    boards, chatter, decode, diff, keymap, live, live_debounce, live_keymap, live_macro,
+    live_options, live_profile, live_switch, live_theme, live_via, rgb, screen, semitek, snapshot,
+    theme, via,
+};
 use serde_json::Value;
 use std::ffi::c_int;
 use std::fs;
@@ -48,7 +52,9 @@ fn main() -> Result<()> {
         args.retain(|arg| arg != "--untested");
         let command = args.first().map_or("", String::as_str);
         if !command.ends_with("-test") && !command.ends_with("-restore") {
-            return Err(io::Error::other("--untested is only for the test and restore commands"));
+            return Err(io::Error::other(
+                "--untested is only for the test and restore commands",
+            ));
         }
         boards::allow_untested();
     }
@@ -57,7 +63,7 @@ fn main() -> Result<()> {
         [cmd] if cmd == "scan" => {
             let (node, _) = discover()?;
             println!("GK68 interface {} {node}", gk68::GK68.interface);
-        },
+        }
         [cmd, flag] if cmd == "if68-test" && flag == "--write" => {
             let path = backup_path("if68")?;
             let mut dev = via::Device::open(&IF68)?;
@@ -78,7 +84,14 @@ fn main() -> Result<()> {
             };
             let usb = || screen::interfaces("/sys/bus/usb/devices".as_ref());
             let connect = || via::Device::open(&IF68);
-            screen::open(connect, &IF68, usb, keep, std::thread::sleep, &mut io::stdout())?;
+            screen::open(
+                connect,
+                &IF68,
+                usb,
+                keep,
+                std::thread::sleep,
+                &mut io::stdout(),
+            )?;
         }
         [cmd, flag] if cmd == "if68-clock" && flag == "--write" => {
             let keep = |v: &Value| {
@@ -119,7 +132,13 @@ fn main() -> Result<()> {
         [cmd, path] if cmd == "if68-restore" => {
             let file = serde_json::from_slice(&fs::read(path)?)?;
             let mut dev = via::Device::open(&IF68)?;
-            live_via::restore(&mut dev, &IF68, &file, std::thread::sleep, &mut io::stdout())?;
+            live_via::restore(
+                &mut dev,
+                &IF68,
+                &file,
+                std::thread::sleep,
+                &mut io::stdout(),
+            )?;
         }
         [cmd] if cmd == "if68-read" => {
             let mut dev = via::Device::open(&IF68)?;
@@ -134,14 +153,26 @@ fn main() -> Result<()> {
                 println!("Undo with  gk68 ut472-restore {path}");
                 Ok(())
             };
-            live_via::test(&mut dev, &UT472, keep, std::thread::sleep, &mut io::stdout())?;
+            live_via::test(
+                &mut dev,
+                &UT472,
+                keep,
+                std::thread::sleep,
+                &mut io::stdout(),
+            )?;
             println!("UT47.2 write test passed. Everything is as it was.");
         }
         [cmd, path] if cmd == "ut472-restore" => {
             let file = serde_json::from_slice(&fs::read(path)?)?;
             let mut dev = via::Device::open(&UT472)?;
             ignore_signals();
-            live_via::restore(&mut dev, &UT472, &file, std::thread::sleep, &mut io::stdout())?;
+            live_via::restore(
+                &mut dev,
+                &UT472,
+                &file,
+                std::thread::sleep,
+                &mut io::stdout(),
+            )?;
         }
         [cmd] if cmd == "ut472-read" => {
             let mut dev = via::Device::open(&UT472)?;
@@ -150,10 +181,15 @@ fn main() -> Result<()> {
         [cmd] if cmd == "semitek-counts" => {
             let counts = semitek::counts::read(&mut semitek::Device::open()?)?;
             let total: u64 = counts.iter().copied().map(u64::from).sum();
-            println!("{total} presses on {} keys", counts.iter().filter(|c| **c != 0).count());
-            for (number, _) in counts.iter().enumerate().filter(|(n, c)| {
-                **c != 0 && !semitek::keys::numbered().any(|(key, _)| key == *n)
-            }) {
+            println!(
+                "{total} presses on {} keys",
+                counts.iter().filter(|c| **c != 0).count()
+            );
+            for (number, _) in counts
+                .iter()
+                .enumerate()
+                .filter(|(n, c)| **c != 0 && !semitek::keys::numbered().any(|(key, _)| key == *n))
+            {
                 println!("Key {number} has presses but is not in our table");
             }
             for (number, key) in semitek::keys::numbered().filter(|(n, _)| counts[*n] == 0) {
@@ -168,24 +204,44 @@ fn main() -> Result<()> {
             semitek::saved::save(&mut dev, &picture, std::thread::sleep, &mut io::stdout())?;
         }
         [cmd, rest @ .., flag]
-            if ["semitek-keys", "semitek-fn", "semitek-layer"].contains(&cmd.as_str()) && flag == "--write" =>
+            if ["semitek-keys", "semitek-fn", "semitek-layer"].contains(&cmd.as_str())
+                && flag == "--write" =>
         {
             use semitek::remap::Change;
             let change = match (cmd.as_str(), rest) {
-                ("semitek-layer", [path]) => Change::layer(&serde_json::from_slice(&fs::read(path)?)?)?,
-                ("semitek-layer", _) => return Err(io::Error::other("Usage: gk68 semitek-layer FILE --write")),
+                ("semitek-layer", [path]) => {
+                    Change::layer(&serde_json::from_slice(&fs::read(path)?)?)?
+                }
+                ("semitek-layer", _) => {
+                    return Err(io::Error::other("Usage: gk68 semitek-layer FILE --write"));
+                }
                 _ => Change::keys(cmd == "semitek-fn", rest)?,
             };
             let mut dev = semitek::Device::open()?;
             ignore_signals();
-            let confirm = |phrase: &str| confirm_typed(phrase, 60, |line| live_switch::same_typed(line, phrase));
+            let confirm = |phrase: &str| {
+                confirm_typed(phrase, 60, |line| live_switch::same_typed(line, phrase))
+            };
             let memory = semitek::layer::Memory::here()?;
-            semitek::remap::save(&mut dev, &change, &memory, confirm, std::thread::sleep, &mut io::stdout())?;
+            semitek::remap::save(
+                &mut dev,
+                &change,
+                &memory,
+                confirm,
+                std::thread::sleep,
+                &mut io::stdout(),
+            )?;
         }
         [cmd] if cmd == "semitek-identity" => {
-            print!("{}", semitek::render(&semitek::identify(&mut semitek::Device::open()?)?));
+            print!(
+                "{}",
+                semitek::render(&semitek::identify(&mut semitek::Device::open()?)?)
+            );
         }
-        [cmd, flag] if ["semitek-light-test", "semitek-map", "semitek-learn"].contains(&cmd.as_str()) && flag == "--write" => {
+        [cmd, flag]
+            if ["semitek-light-test", "semitek-map", "semitek-learn"].contains(&cmd.as_str())
+                && flag == "--write" =>
+        {
             let mut dev = semitek::Device::open()?;
             ignore_signals();
             if cmd == "semitek-map" {
@@ -460,7 +516,10 @@ fn main() -> Result<()> {
             let mut dev = Device::open(&discover()?)?;
             let keep = |v: &Value| {
                 save(&path, v)?;
-                println!("Undo with  gk68 profile-set {}", v["profile"].as_u64().unwrap_or(0) + 1);
+                println!(
+                    "Undo with  gk68 profile-set {}",
+                    v["profile"].as_u64().unwrap_or(0) + 1
+                );
                 Ok(())
             };
             live_profile::profile_set(

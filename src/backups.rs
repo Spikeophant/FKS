@@ -19,8 +19,13 @@ use std::path::Path;
 /// Backups of layer 3 of the GK64 are plain layer files, so only their name tells.
 const LAYER: &str = "gk64";
 /// Written by tests and by switching the profile. Not something to go back to here.
-const OTHER: [&str; 5] =
-    ["macro_test_original", "profile_test_original", "profile_original", "rgb_test_original", "switch_original"];
+const OTHER: [&str; 5] = [
+    "macro_test_original",
+    "profile_test_original",
+    "profile_original",
+    "rgb_test_original",
+    "switch_original",
+];
 
 #[derive(Clone, Debug)]
 pub enum Content {
@@ -49,7 +54,14 @@ impl Backup {
     /// The local date and time.
     pub fn when(&self) -> String {
         match Moment::local((self.at / 1000) as i64) {
-            Ok(Moment { year, month, day, hour, minute, .. }) => {
+            Ok(Moment {
+                year,
+                month,
+                day,
+                hour,
+                minute,
+                ..
+            }) => {
                 format!("{year}-{month:02}-{day:02} {hour:02}:{minute:02}")
             }
             Err(_) => "Unknown time".into(),
@@ -75,9 +87,17 @@ pub fn list_in(dir: &Path) -> Result<Found> {
     for entry in fs::read_dir(dir)? {
         let path = entry?.path();
         let Some((path, prefix, at)) = path.to_str().and_then(|path| {
-            let (prefix, number) = Path::new(path).file_name()?.to_str()?.strip_suffix(".json")?.rsplit_once('-')?;
+            let (prefix, number) = Path::new(path)
+                .file_name()?
+                .to_str()?
+                .strip_suffix(".json")?
+                .rsplit_once('-')?;
             let digits = number.len() >= 13 && number.bytes().all(|b| b.is_ascii_digit());
-            Some((path.to_string(), prefix.to_string(), number.parse().ok().filter(|_| digits)?))
+            Some((
+                path.to_string(),
+                prefix.to_string(),
+                number.parse().ok().filter(|_| digits)?,
+            ))
         }) else {
             continue;
         };
@@ -87,7 +107,9 @@ pub fn list_in(dir: &Path) -> Result<Found> {
             Err(_) => found.unusable.push(path),
         }
     }
-    found.backups.sort_by(|a, b| (b.at, &b.path).cmp(&(a.at, &a.path)));
+    found
+        .backups
+        .sort_by(|a, b| (b.at, &b.path).cmp(&(a.at, &a.path)));
     found.unusable.sort();
     Ok(found)
 }
@@ -117,8 +139,11 @@ fn content(prefix: &str, file: &Value) -> Result<Option<Content>> {
         "option_original" => Content::Option(saved_option(file)?),
         "switch_all_original" => Content::Switches(saved_switches(file, id)?),
         "via_original" => {
-            let board = [&IF68, &UT472].into_iter().find(|board| file["keyboard"] == board.usb.name);
-            let state = board.and_then(|board| Some(Content::Via(board, live_via::saved(board, file)?)));
+            let board = [&IF68, &UT472]
+                .into_iter()
+                .find(|board| file["keyboard"] == board.usb.name);
+            let state =
+                board.and_then(|board| Some(Content::Via(board, live_via::saved(board, file)?)));
             state.ok_or_else(|| Error::other("Not a usable backup"))?
         }
         kind if OTHER.contains(&kind) => return Ok(None),
@@ -149,7 +174,10 @@ mod tests {
             ("if68-1700000000002.json", &via(json!(null))),
             // Edited, so it is not used.
             ("if68-1700000000004.json", &via(json!([1, 2]))),
-            ("keymap-1700000000005.json", &json!({"kind": "keymap_original"})),
+            (
+                "keymap-1700000000005.json",
+                &json!({"kind": "keymap_original"}),
+            ),
             ("macro-test-1700000000006.json", &test),
             // These are something else.
             ("semitek-layer3.json", &layer),
@@ -163,15 +191,27 @@ mod tests {
         fs::remove_dir_all(&dir).unwrap();
         let found = found.unwrap();
         let names = |paths: Vec<&String>| -> Vec<String> {
-            paths.iter().map(|path| path.rsplit('/').next().unwrap()[..].to_string()).collect()
+            paths
+                .iter()
+                .map(|path| path.rsplit('/').next().unwrap()[..].to_string())
+                .collect()
         };
         assert_eq!(
             names(found.backups.iter().map(|b| &b.path).collect()),
-            ["if68-1700000000003.json", "if68-1700000000002.json", "gk64-1700000000001.json"]
+            [
+                "if68-1700000000003.json",
+                "if68-1700000000002.json",
+                "gk64-1700000000001.json"
+            ]
         );
-        assert_eq!(names(found.unusable.iter().collect()), ["if68-1700000000004.json", "keymap-1700000000005.json"]);
+        assert_eq!(
+            names(found.unusable.iter().collect()),
+            ["if68-1700000000004.json", "keymap-1700000000005.json"]
+        );
         assert!(found.backups[0].when().starts_with("2023-11-1"));
-        let Content::Via(_, state) = &found.backups[0].content else { panic!() };
+        let Content::Via(_, state) = &found.backups[0].content else {
+            panic!()
+        };
         assert_eq!(state.lighting.as_ref().unwrap().brightness, 2);
         // Debug output must not have macros.
         assert!(!format!("{found:?}").contains("secret"));

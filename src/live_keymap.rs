@@ -4,8 +4,8 @@
 use crate::decode::{binding, position};
 use crate::keymap::{FN_MAC, FN_WIN, FnFrame, KeyFrame, action, phrase, target};
 use crate::layout::MAC;
-use crate::live_profile::read_profile;
 use crate::live::{Port, SETTLE};
+use crate::live_profile::read_profile;
 use crate::snapshot::{self, Header};
 use crate::{Result, hex, identity, packet};
 use serde_json::{Value, json};
@@ -95,8 +95,9 @@ pub(crate) fn preflight(dev: &mut impl Port, out: &mut impl Write) -> Result<(Va
 
 fn record(id: &Value, profile: u8, maps: &Maps) -> Value {
     let maps = maps.iter().enumerate();
-    let saved: serde_json::Map<String, Value> =
-        maps.map(|(n, data)| (matrix_name(n), hex(data).into())).collect();
+    let saved: serde_json::Map<String, Value> = maps
+        .map(|(n, data)| (matrix_name(n), hex(data).into()))
+        .collect();
     json!({"kind": "keymap_original", "identity": id, "profile": profile, "maps": saved})
 }
 
@@ -144,7 +145,12 @@ pub fn read_keys(dev: &mut impl Port) -> Result<Keys> {
 fn listed(profile: u8, maps: &Maps) -> Keys {
     let list = |n: usize| (0..128).map(|i| get(&maps[n], i)).collect();
     let layers = [0, 4, 8, 12].map(list);
-    Keys { profile, layers, fn_win: list(16), fn_mac: list(17) }
+    Keys {
+        profile,
+        layers,
+        fn_win: list(16),
+        fn_mac: list(17),
+    }
 }
 
 /// What a backup holds, for showing. Sends nothing.
@@ -184,7 +190,10 @@ pub fn key_set(
     let old: Vec<Change> = changes.iter().map(|&(i, _)| (i, get(now, i))).collect();
     for &(i, value) in changes.iter().chain(&old) {
         place.check(i, value).map_err(|_| {
-            Error::other(format!("{} could not be put back. Nothing was written", position(i)))
+            Error::other(format!(
+                "{} could not be put back. Nothing was written",
+                position(i)
+            ))
         })?;
     }
     save(&record(&id, profile, &original))?;
@@ -201,10 +210,12 @@ pub fn key_set(
             "The phrase was not confirmed".into()
         }
     };
-    Err(Error::other(match undo(dev, place, &old, &original, &pause) {
-        Ok(()) => format!("{problem}. The old keys are back and verified"),
-        Err(e) => format!("{problem}. {STUCK}: {e}. Restore the saved keys"),
-    }))
+    Err(Error::other(
+        match undo(dev, place, &old, &original, &pause) {
+            Ok(()) => format!("{problem}. The old keys are back and verified"),
+            Err(e) => format!("{problem}. {STUCK}: {e}. Restore the saved keys"),
+        },
+    ))
 }
 
 /// The keys from a backup, as a change like any other. That profile must be the active one.
@@ -243,7 +254,9 @@ pub fn fn_set_from(
 }
 
 fn all(maps: &Maps, place: Place) -> Vec<Change> {
-    (0..128).map(|i| (i, get(&maps[place.index()], i))).collect()
+    (0..128)
+        .map(|i| (i, get(&maps[place.index()], i)))
+        .collect()
 }
 
 /// Fn combos cannot stop normal typing, so nothing has to be typed to keep
@@ -259,7 +272,11 @@ pub fn fn_set(
     let place = Place::Fn(os);
     let (id, profile, original) = preflight(dev, out)?;
     let now = &original[place.index()];
-    let changes: Vec<Change> = wanted.iter().copied().filter(|&(i, v)| get(now, i) != v).collect();
+    let changes: Vec<Change> = wanted
+        .iter()
+        .copied()
+        .filter(|&(i, v)| get(now, i) != v)
+        .collect();
     for &(i, value) in &changes {
         place.check(i, value)?;
     }
@@ -270,7 +287,10 @@ pub fn fn_set(
     let old: Vec<Change> = changes.iter().map(|&(i, _)| (i, get(now, i))).collect();
     for &(i, value) in &old {
         place.check(i, value).map_err(|_| {
-            Error::other(format!("Fn+{} could not be put back. Nothing was written", position(i)))
+            Error::other(format!(
+                "Fn+{} could not be put back. Nothing was written",
+                position(i)
+            ))
         })?;
     }
     save(&record(&id, profile, &original))?;
@@ -280,12 +300,14 @@ pub fn fn_set(
         let _ = writeln!(out, "Verified   no other key or combo changed");
         return Ok(());
     };
-    Err(Error::other(match undo(dev, place, &old, &original, &pause) {
-        Ok(()) => format!("Write not verified: {e}. The old combos are back and verified"),
-        Err(undo) => {
-            format!("Write not verified: {e}. {STUCK}: {undo}. Restore the saved combos")
-        }
-    }))
+    Err(Error::other(
+        match undo(dev, place, &old, &original, &pause) {
+            Ok(()) => format!("Write not verified: {e}. The old combos are back and verified"),
+            Err(undo) => {
+                format!("Write not verified: {e}. {STUCK}: {undo}. Restore the saved combos")
+            }
+        },
+    ))
 }
 
 /// The keys of one profile from a backup. That profile must be the active one.
@@ -305,7 +327,13 @@ pub fn fn_restore(
     pause: impl Fn(Duration),
     out: &mut impl Write,
 ) -> Result<()> {
-    restore(dev, file, |_| vec![Place::Fn(FN_WIN), Place::Fn(FN_MAC)], pause, out)
+    restore(
+        dev,
+        file,
+        |_| vec![Place::Fn(FN_WIN), Place::Fn(FN_MAC)],
+        pause,
+        out,
+    )
 }
 
 fn restore(
@@ -319,7 +347,10 @@ fn restore(
     let (profile, saved) = saved_maps(file, &id)?;
     let bad = |why: &str| Error::other(format!("Not a usable keymap backup: {why}"));
     let places = places(profile);
-    if places.iter().any(|p| matches!(p, Place::Layer(n) if *n != active)) {
+    if places
+        .iter()
+        .any(|p| matches!(p, Place::Layer(n) if *n != active))
+    {
         return Err(Error::other(format!(
             "These keys belong to profile {}. Switch to it first. Nothing was written",
             profile + 1
@@ -366,14 +397,20 @@ fn saved_maps(file: &Value, id: &Value) -> Result<(u8, Maps)> {
     let mut saved: Maps = vec![];
     for n in 0..18 {
         let text = file["maps"][matrix_name(n)].as_str().unwrap_or_default();
-        let byte = |i: usize| text.get(i..i + 2).and_then(|t| u8::from_str_radix(t, 16).ok());
+        let byte = |i: usize| {
+            text.get(i..i + 2)
+                .and_then(|t| u8::from_str_radix(t, 16).ok())
+        };
         let data: Option<Vec<u8>> = (0..512).map(|i| byte(i * 2)).collect();
         saved.push(data.ok_or_else(|| bad("damaged keymap"))?);
     }
     // Files from before 2026-12-24 have no profile. All were made on the first.
     let profile = match file.get("profile") {
         None => 0,
-        Some(n) => n.as_u64().filter(|&n| n < 4).ok_or_else(|| bad("no such profile"))? as u8,
+        Some(n) => n
+            .as_u64()
+            .filter(|&n| n < 4)
+            .ok_or_else(|| bad("no such profile"))? as u8,
     };
     let mut good = record(id, profile, &saved);
     if file.get("profile").is_none() {
@@ -395,8 +432,10 @@ fn write_checked(
     // Every frame must be valid before the first one is sent.
     match place {
         Place::Layer(n) => {
-            let frames: Result<Vec<_>> =
-                changes.iter().map(|&(i, value)| KeyFrame::new(n, i, value)).collect();
+            let frames: Result<Vec<_>> = changes
+                .iter()
+                .map(|&(i, value)| KeyFrame::new(n, i, value))
+                .collect();
             for frame in frames? {
                 // Checked each time, since keys on the board can switch it too.
                 if read_profile(dev)? != n {
@@ -407,8 +446,10 @@ fn write_checked(
             }
         }
         Place::Fn(os) => {
-            let frames: Result<Vec<_>> =
-                changes.iter().map(|&(i, value)| FnFrame::new(os, i, value)).collect();
+            let frames: Result<Vec<_>> = changes
+                .iter()
+                .map(|&(i, value)| FnFrame::new(os, i, value))
+                .collect();
             for frame in frames? {
                 dev.write_fn(&frame)?;
                 pause(SETTLE);
@@ -416,11 +457,17 @@ fn write_checked(
         }
     }
     let got = read_maps(dev)?;
-    let changed: Vec<_> = (0..18).filter(|&n| got[n] != expected[n]).map(matrix_name).collect();
+    let changed: Vec<_> = (0..18)
+        .filter(|&n| got[n] != expected[n])
+        .map(matrix_name)
+        .collect();
     if changed.is_empty() {
         return Ok(());
     }
-    Err(Error::other(format!("unexpected values in {}", changed.join(", "))))
+    Err(Error::other(format!(
+        "unexpected values in {}",
+        changed.join(", ")
+    )))
 }
 
 /// The first use of the Fn write. Fn+A for Mac is empty and stays empty.
@@ -434,10 +481,20 @@ pub fn fn_test(
     let place = Place::Fn(FN_MAC);
     let (id, profile, original) = preflight(dev, out)?;
     if MAC[i] != 0 || get(&original[place.index()], i) != 0 {
-        return Err(Error::other("Fn+A for Mac is not empty. Nothing was written"));
+        return Err(Error::other(
+            "Fn+A for Mac is not empty. Nothing was written",
+        ));
     }
     save(&record(&id, profile, &original))?;
-    there_and_back(dev, place, (i, new), &original, pause, "Mac Fn map, Fn+A", out)
+    there_and_back(
+        dev,
+        place,
+        (i, new),
+        &original,
+        pause,
+        "Mac Fn map, Fn+A",
+        out,
+    )
 }
 
 /// The empty Mac Fn combo of fn_test. Not a layer: writing one key to a layer
@@ -445,7 +502,9 @@ pub fn fn_test(
 pub(crate) fn macro_spot(original: &Maps) -> Result<(Place, usize)> {
     let (place, i) = (Place::Fn(FN_MAC), target("A")?);
     if get(&original[place.index()], i) != 0 {
-        return Err(Error::other("Fn+A for Mac is not empty. Nothing was written"));
+        return Err(Error::other(
+            "Fn+A for Mac is not empty. Nothing was written",
+        ));
     }
     Ok((place, i))
 }
@@ -475,7 +534,13 @@ pub(crate) fn put_key_back(
     original: &Maps,
     pause: &impl Fn(Duration),
 ) -> Result<()> {
-    undo(dev, place, &[(i, get(&original[place.index()], i))], original, pause)
+    undo(
+        dev,
+        place,
+        &[(i, get(&original[place.index()], i))],
+        original,
+        pause,
+    )
 }
 
 fn there_and_back(
@@ -532,7 +597,11 @@ mod tests {
     }
 
     fn sim() -> Sim {
-        let bytes = |map: &[u32]| map.iter().flat_map(|v| v.to_be_bytes()).collect::<Vec<u8>>();
+        let bytes = |map: &[u32]| {
+            map.iter()
+                .flat_map(|v| v.to_be_bytes())
+                .collect::<Vec<u8>>()
+        };
         let maps = (0..18).map(|n| match n {
             16 => bytes(&WIN),
             17 => bytes(&MAC),
@@ -580,7 +649,9 @@ mod tests {
                 self.maps[0][0] = self.maps[0][0].wrapping_add(1);
             }
             let start = usize::from(p) * 64;
-            Ok(self.maps[usize::from(n)][start..start + 64].try_into().unwrap())
+            Ok(self.maps[usize::from(n)][start..start + 64]
+                .try_into()
+                .unwrap())
         }
         fn write_rgb(&mut self, _: &Frame) -> Result<()> {
             panic!("key commands must not write RGB")
@@ -598,7 +669,8 @@ mod tests {
             let b = frame.bytes();
             assert_eq!((b[0], &b[3..7]), (0x0a, &[0, 0, 1, 0][..]));
             assert_eq!(b[1], self.active, "this would copy a layer");
-            self.writes.push(u32::from_be_bytes(b[8..12].try_into().unwrap()));
+            self.writes
+                .push(u32::from_be_bytes(b[8..12].try_into().unwrap()));
             if !self.ignore {
                 let at = usize::from(b[2]) * 4;
                 self.maps[usize::from(b[1]) * 4][at..at + 4].copy_from_slice(&b[8..12]);
@@ -613,7 +685,8 @@ mod tests {
             let b = frame.bytes();
             assert_eq!((b[0], b[2], &b[4..7]), (0x10, 0, &[0, 0, 0][..]));
             self.fn_writes.push((b[1], b[3]));
-            self.writes.push(u32::from_be_bytes(b[8..12].try_into().unwrap()));
+            self.writes
+                .push(u32::from_be_bytes(b[8..12].try_into().unwrap()));
             if !self.ignore {
                 let at = usize::from(b[3]) * 4;
                 self.maps[16 + usize::from(b[1])][at..at + 4].copy_from_slice(&b[8..12]);
@@ -647,7 +720,10 @@ mod tests {
         dev.maps[16][14] = 0x2a;
         dev.maps[17][14] = 0x2b;
         let keys = read_keys(&mut dev).unwrap();
-        assert_eq!((keys.main()[3], keys.fn_win[3], keys.fn_mac[3]), (0x2900, 0x2a00, 0x2b00));
+        assert_eq!(
+            (keys.main()[3], keys.fn_win[3], keys.fn_mac[3]),
+            (0x2900, 0x2a00, 0x2b00)
+        );
         assert!(dev.writes.is_empty());
     }
 
@@ -656,7 +732,10 @@ mod tests {
         let mut dev = sim();
         let (result, saved) = set(&mut dev, &[CAPS_ESC, KNOB_PLAY], Ok(true));
         result.unwrap();
-        assert_eq!((get(&dev.maps[0], 3), get(&dev.maps[0], 92)), (0x2900, 0x0300_cd00));
+        assert_eq!(
+            (get(&dev.maps[0], 3), get(&dev.maps[0], 92)),
+            (0x2900, 0x0300_cd00)
+        );
         assert_eq!(dev.maps[1..], sim().maps[1..]);
         assert!(set(&mut dev, &[CAPS_ESC], Ok(true)).1.is_none());
         assert_eq!(dev.writes.len(), 2);
@@ -666,7 +745,10 @@ mod tests {
 
         for answer in [Ok(false), Err(Error::other("no terminal"))] {
             let mut dev = sim();
-            let error = set(&mut dev, &[CAPS_ESC, KNOB_PLAY], answer).0.unwrap_err().to_string();
+            let error = set(&mut dev, &[CAPS_ESC, KNOB_PLAY], answer)
+                .0
+                .unwrap_err()
+                .to_string();
             assert!(error.contains("not confirmed") && error.contains("back and verified"));
             assert_eq!((dev.writes.len(), &dev.maps), (4, &sim().maps));
         }
@@ -677,15 +759,35 @@ mod tests {
         let saved = set(&mut sim(), &[CAPS_ESC], Ok(true)).1.unwrap();
         // This layer, other layers, a spare bank and both Fn maps.
         for map in [0, 1, 4, 12, 16, 17] {
-            let mut dev = Sim { spill: Some((map, 0, true)), ..sim() };
-            let error = set(&mut dev, &[CAPS_ESC], Ok(true)).0.unwrap_err().to_string();
+            let mut dev = Sim {
+                spill: Some((map, 0, true)),
+                ..sim()
+            };
+            let error = set(&mut dev, &[CAPS_ESC], Ok(true))
+                .0
+                .unwrap_err()
+                .to_string();
             assert!(error.contains(&matrix_name(map)) && error.contains("back and verified"));
-            let mut dev = Sim { spill: Some((map, 0, false)), ..sim() };
-            let error = set(&mut dev, &[CAPS_ESC], Ok(true)).0.unwrap_err().to_string();
+            let mut dev = Sim {
+                spill: Some((map, 0, false)),
+                ..sim()
+            };
+            let error = set(&mut dev, &[CAPS_ESC], Ok(true))
+                .0
+                .unwrap_err()
+                .to_string();
             assert!(error.contains("UNDO NOT VERIFIED"));
-            let mut dev = Sim { spill: Some((map, 0, false)), ..sim() };
+            let mut dev = Sim {
+                spill: Some((map, 0, false)),
+                ..sim()
+            };
             dev.maps[0][14] = 0x29;
-            assert!(restore(&mut dev, &saved).unwrap_err().to_string().contains("NOT VERIFIED"));
+            assert!(
+                restore(&mut dev, &saved)
+                    .unwrap_err()
+                    .to_string()
+                    .contains("NOT VERIFIED")
+            );
         }
     }
 
@@ -697,15 +799,32 @@ mod tests {
         for mut dev in [
             macro_key,
             Sim { active: 9, ..sim() },
-            Sim { unstable: true, ..sim() },
-            Sim { wrong_model: true, ..sim() },
+            Sim {
+                unstable: true,
+                ..sim()
+            },
+            Sim {
+                wrong_model: true,
+                ..sim()
+            },
         ] {
             let (result, saved) = set(&mut dev, &[CAPS_ESC], Ok(true));
             assert!(result.is_err() && saved.is_none() && dev.writes.is_empty());
         }
         let mut dev = sim();
         let full = |_: &Value| Err(Error::other("disk full"));
-        assert!(key_set(&mut dev, None, &[CAPS_ESC], full, |_| Ok(true), |_| (), &mut vec![]).is_err());
+        assert!(
+            key_set(
+                &mut dev,
+                None,
+                &[CAPS_ESC],
+                full,
+                |_| Ok(true),
+                |_| (),
+                &mut vec![]
+            )
+            .is_err()
+        );
         assert!(dev.writes.is_empty());
         for bad in [(81, 0x2900), (65, 0x2900), (3, 0x0e00_0000)] {
             let mut dev = sim();
@@ -742,7 +861,11 @@ mod tests {
 
     #[test]
     fn a_backup_goes_back_like_a_change() {
-        let file = record(&identity(sim().query([0x8f, 0, 0, 0, 0]).unwrap()).unwrap(), 0, &sim().maps);
+        let file = record(
+            &identity(sim().query([0x8f, 0, 0, 0, 0]).unwrap()).unwrap(),
+            0,
+            &sim().maps,
+        );
         let mut start = sim();
         start.maps[0][3 * 4..][..4].copy_from_slice(&0x2900u32.to_be_bytes());
         start.maps[16][38 * 4..][..4].copy_from_slice(&0x0400u32.to_be_bytes());
@@ -757,10 +880,16 @@ mod tests {
                 Ok(())
             };
             let result = key_set_from(&mut dev, &file, keep, |_| Ok(answer), |_| (), &mut vec![]);
-            assert_eq!((result.is_ok(), kept.unwrap()["profile"].clone()), (answer, json!(0)));
+            assert_eq!(
+                (result.is_ok(), kept.unwrap()["profile"].clone()),
+                (answer, json!(0))
+            );
             assert_eq!(dev.maps == changed, !answer);
         }
-        assert!(dev.maps[0] == sim().maps[0] && dev.maps[16..] == changed[16..], "only the keys");
+        assert!(
+            dev.maps[0] == sim().maps[0] && dev.maps[16..] == changed[16..],
+            "only the keys"
+        );
         let mut saves = 0;
         let keep = |v: &Value| {
             saves += 1;
@@ -801,7 +930,10 @@ mod tests {
         let (result, saved) = run_fn(&mut dev);
         result.unwrap();
         assert!(saved);
-        assert_eq!((&dev.writes[..], &dev.maps), (&[0x2900, 0][..], &sim().maps));
+        assert_eq!(
+            (&dev.writes[..], &dev.maps),
+            (&[0x2900, 0][..], &sim().maps)
+        );
         assert_eq!(dev.fn_writes, [(1, 9), (1, 9)], "only Fn+A for Mac");
     }
 
@@ -809,17 +941,42 @@ mod tests {
     fn fn_test_reports_trouble_and_refuses_early() {
         // Layer 0, the other Fn map, and another key of the same map.
         for map in [0, 16, 17] {
-            let mut dev = Sim { spill: Some((map, 0, true)), ..sim() };
+            let mut dev = Sim {
+                spill: Some((map, 0, true)),
+                ..sim()
+            };
             let error = run_fn(&mut dev).0.unwrap_err().to_string();
             assert!(error.contains(&matrix_name(map)) && error.contains("back and verified"));
-            let mut dev = Sim { spill: Some((map, 0, false)), ..sim() };
+            let mut dev = Sim {
+                spill: Some((map, 0, false)),
+                ..sim()
+            };
             assert!(run_fn(&mut dev).0.unwrap_err().to_string().contains(STUCK));
         }
-        let mut dev = Sim { ignore: true, ..sim() };
-        assert!(run_fn(&mut dev).0.unwrap_err().to_string().contains("Write not verified"));
+        let mut dev = Sim {
+            ignore: true,
+            ..sim()
+        };
+        assert!(
+            run_fn(&mut dev)
+                .0
+                .unwrap_err()
+                .to_string()
+                .contains("Write not verified")
+        );
         let mut taken = sim();
         taken.maps[17][38] = 4;
-        for mut dev in [taken, Sim { unstable: true, ..sim() }, Sim { wrong_model: true, ..sim() }] {
+        for mut dev in [
+            taken,
+            Sim {
+                unstable: true,
+                ..sim()
+            },
+            Sim {
+                wrong_model: true,
+                ..sim()
+            },
+        ] {
             let (result, saved) = run_fn(&mut dev);
             assert!(result.is_err() && !saved && dev.writes.is_empty());
         }
@@ -877,22 +1034,44 @@ mod tests {
     #[test]
     fn fn_set_undoes_itself_and_refuses_early() {
         for map in [0, 4, 17] {
-            let mut dev = Sim { spill: Some((map, 0, true)), ..sim() };
+            let mut dev = Sim {
+                spill: Some((map, 0, true)),
+                ..sim()
+            };
             let error = set_fn(&mut dev, 0, &COMBOS[..1]).0.unwrap_err().to_string();
             assert!(error.contains(&matrix_name(map)) && error.contains("back and verified"));
             assert_eq!(dev.maps, sim().maps);
-            let mut dev = Sim { spill: Some((map, 1, false)), ..sim() };
+            let mut dev = Sim {
+                spill: Some((map, 1, false)),
+                ..sim()
+            };
             assert!(set_fn(&mut dev, 0, &COMBOS).0.is_err());
         }
         let mut dev = sim();
         dev.spill = Some((4, 0, false));
         dev.fn_writes = vec![];
         dev.maps[4][0] = 1;
-        assert!(set_fn(&mut dev, 0, &COMBOS).0.unwrap_err().to_string().contains(STUCK));
+        assert!(
+            set_fn(&mut dev, 0, &COMBOS)
+                .0
+                .unwrap_err()
+                .to_string()
+                .contains(STUCK)
+        );
         // Fn+Up holds a macro, which this tool could not put back.
         let mut macro_key = sim();
         macro_key.maps[16][82 * 4] = 9;
-        for mut dev in [macro_key, Sim { unstable: true, ..sim() }, Sim { wrong_model: true, ..sim() }] {
+        for mut dev in [
+            macro_key,
+            Sim {
+                unstable: true,
+                ..sim()
+            },
+            Sim {
+                wrong_model: true,
+                ..sim()
+            },
+        ] {
             let (result, saved) = set_fn(&mut dev, 0, &COMBOS);
             assert!(result.is_err() && saved.is_none() && dev.writes.is_empty());
         }
@@ -912,8 +1091,21 @@ mod tests {
             let start = Sim { active, ..sim() };
             let mut dev = start.clone();
             // Planned for another profile, so not for this one.
-            let other = key_set(&mut dev, Some(0), &[CAPS_ESC], |_| panic!(), |_| panic!(), |_| (), &mut vec![]);
-            assert!(other.unwrap_err().to_string().contains("Nothing was written"));
+            let other = key_set(
+                &mut dev,
+                Some(0),
+                &[CAPS_ESC],
+                |_| panic!(),
+                |_| panic!(),
+                |_| (),
+                &mut vec![],
+            );
+            assert!(
+                other
+                    .unwrap_err()
+                    .to_string()
+                    .contains("Nothing was written")
+            );
             assert!(dev.writes.is_empty());
 
             let (result, saved) = set(&mut dev, &[CAPS_ESC], Ok(true));
@@ -939,9 +1131,18 @@ mod tests {
     #[test]
     fn a_profile_change_during_a_write_stops_it() {
         // Fn keys can switch profiles. A write after that would copy a layer.
-        let mut dev = Sim { leaves: Some(1), ..sim() };
-        let error = set(&mut dev, &[CAPS_ESC, KNOB_PLAY], Ok(true)).0.unwrap_err().to_string();
-        assert!(error.contains(STUCK) && error.contains("another profile"), "{error}");
+        let mut dev = Sim {
+            leaves: Some(1),
+            ..sim()
+        };
+        let error = set(&mut dev, &[CAPS_ESC, KNOB_PLAY], Ok(true))
+            .0
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.contains(STUCK) && error.contains("another profile"),
+            "{error}"
+        );
         assert_eq!(dev.writes.len(), 1);
     }
 
@@ -954,6 +1155,11 @@ mod tests {
         assert_eq!(dev.maps, sim().maps);
         assert!(restore(&mut Sim { active: 1, ..sim() }, &saved).is_err());
         saved["profile"] = json!(4);
-        assert!(restore(&mut dev, &saved).unwrap_err().to_string().contains("Not a usable"));
+        assert!(
+            restore(&mut dev, &saved)
+                .unwrap_err()
+                .to_string()
+                .contains("Not a usable")
+        );
     }
 }

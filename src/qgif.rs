@@ -47,7 +47,9 @@ fn tile(pixels: [Rgb; SIDE * SIDE]) -> Tile {
     out[2..4].copy_from_slice(&ends.1.to_le_bytes());
     for (i, &color) in packed.iter().enumerate() {
         // The first of equals, so a plain tile is all zeros.
-        let near = (0..4).min_by_key(|&n| distance(unpack(color), colors[n])).unwrap_or(0);
+        let near = (0..4)
+            .min_by_key(|&n| distance(unpack(color), colors[n]))
+            .unwrap_or(0);
         out[4 + i / SIDE] |= (near as u8) << (6 - i % SIDE * 2);
     }
     out
@@ -78,7 +80,18 @@ impl Movie {
         let [high, low] = frames.to_be_bytes();
         let side = |pixels: usize| (pixels / SIDE - 1) as u8;
         let rate = (u16::from(per_second) * 2 - 1) as u8;
-        [b'Q', b'G', b'I', b'F', 0, rate, high, low, side(self.width), side(self.height)]
+        [
+            b'Q',
+            b'G',
+            b'I',
+            b'F',
+            0,
+            rate,
+            high,
+            low,
+            side(self.width),
+            side(self.height),
+        ]
     }
 
     /// The next frame, one color per pixel, row by row.
@@ -88,7 +101,9 @@ impl Movie {
         let tiles = (0..across * self.height / SIDE)
             .map(|n| {
                 let (x, y) = (n % across * SIDE, n / across * SIDE);
-                tile(std::array::from_fn(|i| pixels[(y + i / SIDE) * self.width + x + i % SIDE]))
+                tile(std::array::from_fn(|i| {
+                    pixels[(y + i / SIDE) * self.width + x + i % SIDE]
+                }))
             })
             .collect();
         self.record(tiles)
@@ -138,11 +153,15 @@ pub(crate) mod tests {
             for n in (0..across * down).filter(|n| bitmap[n / 8] & 0x80 >> (n % 8) != 0) {
                 let tile = &file[at..at + 8];
                 at += 8;
-                let (a, b) = (u16::from_le_bytes([tile[0], tile[1]]), u16::from_le_bytes([tile[2], tile[3]]));
+                let (a, b) = (
+                    u16::from_le_bytes([tile[0], tile[1]]),
+                    u16::from_le_bytes([tile[2], tile[3]]),
+                );
                 for i in 0..16 {
                     let choice = tile[4 + i / 4] >> (6 - i % 4 * 2) & 3;
                     let [r, g, b] = palette(a, b)[usize::from(choice)].map(|c| c as u8);
-                    screen[(n / across * 4 + i / 4) * across * 4 + n % across * 4 + i % 4] = pack([r, g, b]);
+                    screen[(n / across * 4 + i / 4) * across * 4 + n % across * 4 + i % 4] =
+                        pack([r, g, b]);
                 }
             }
             out.push(screen.clone());
@@ -156,7 +175,10 @@ pub(crate) mod tests {
         assert_eq!(tile([[255, 0, 0]; 16]), [0, 0xf8, 0, 0xf8, 0, 0, 0, 0]);
         let mut pixels = [[0, 0, 255]; 16];
         pixels[0] = [255, 0, 0];
-        assert_eq!(tile(pixels), [0, 0xf8, 0x1f, 0, 0b00_01_01_01, 0x55, 0x55, 0x55]);
+        assert_eq!(
+            tile(pixels),
+            [0, 0xf8, 0x1f, 0, 0b00_01_01_01, 0x55, 0x55, 0x55]
+        );
         // A third of the way from white to black.
         let mut pixels = [[255; 3]; 16];
         (pixels[1], pixels[2]) = ([0; 3], [170; 3]);
@@ -167,7 +189,10 @@ pub(crate) mod tests {
     #[test]
     fn frames_play_back_and_only_changes_are_stored() {
         let mut movie = Movie::new(200, 480).unwrap();
-        assert_eq!(movie.header(258, 10), [b'Q', b'G', b'I', b'F', 0, 19, 1, 2, 49, 119]);
+        assert_eq!(
+            movie.header(258, 10),
+            [b'Q', b'G', b'I', b'F', 0, 19, 1, 2, 49, 119]
+        );
         let mut pixels = vec![[0x1a, 0x1a, 0x2e]; 200 * 480];
         let mut file = movie.header(3, 10).to_vec();
         let mut expected = vec![pixels.clone()];
@@ -185,7 +210,10 @@ pub(crate) mod tests {
         file.extend(movie.back());
         let (frames, used) = play(&file);
         assert_eq!(used, file.len());
-        let expected: Vec<Vec<u16>> = expected.iter().map(|f| f.iter().map(|&c| pack(c)).collect()).collect();
+        let expected: Vec<Vec<u16>> = expected
+            .iter()
+            .map(|f| f.iter().map(|&c| pack(c)).collect())
+            .collect();
         assert!(frames == expected);
     }
 

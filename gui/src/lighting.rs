@@ -1,8 +1,8 @@
 //! The Lighting tab: a draft of the main lighting, and per-key themes.
 //! Drafts become rgb-set flags, so the library checks them the same way.
 use crate::{
-    App, CYAN, EDGE, ERROR, LILAC, MUTED, Message, ORCHID, PANEL, PURPLE, SUCCESS, TEXT,
-    card, chip_button, face, heading, hint, plain, primary,
+    App, CYAN, EDGE, ERROR, LILAC, MUTED, Message, ORCHID, PANEL, PURPLE, SUCCESS, TEXT, card,
+    chip_button, face, heading, hint, plain, primary,
 };
 use gk68::rgb::{Lights, MODES, Mode, Paint, parse_color};
 use gk68::theme::{Rgb, Theme};
@@ -70,7 +70,11 @@ impl Draft {
                 self.dazzle = false;
             }
             Pick::Theme(n) => {
-                *self = Self { theme: Some(n), brightness: self.brightness, ..Self::default() };
+                *self = Self {
+                    theme: Some(n),
+                    brightness: self.brightness,
+                    ..Self::default()
+                };
             }
         }
         // Nothing shows at brightness 0, as when leaving "off".
@@ -100,8 +104,16 @@ impl Draft {
             }
         };
         add("--brightness", self.brightness.map(|n| n.to_string()));
-        add("--speed", self.speed.filter(|_| mode.speed).map(|n| n.to_string()));
-        add("--option", self.option.filter(|_| mode.options > 1).map(|n| n.to_string()));
+        add(
+            "--speed",
+            self.speed.filter(|_| mode.speed).map(|n| n.to_string()),
+        );
+        add(
+            "--option",
+            self.option
+                .filter(|_| mode.options > 1)
+                .map(|n| n.to_string()),
+        );
         if mode.color && self.dazzle {
             out.push("--dazzle".into());
         } else if mode.color && !self.color.is_empty() {
@@ -113,10 +125,14 @@ impl Draft {
 
 /// The shipped theme, then every theme file in `dir`. Bad files give a reason.
 pub fn themes(dir: Option<&Path>) -> Vec<Result<Theme, String>> {
-    let parse = |bytes: &[u8]| -> gk68::Result<Theme> { Theme::parse(&serde_json::from_slice(bytes)?) };
+    let parse =
+        |bytes: &[u8]| -> gk68::Result<Theme> { Theme::parse(&serde_json::from_slice(bytes)?) };
     let shipped = parse(include_bytes!("../../themes/cyberpastel.json"));
     let mut out = vec![shipped.map_err(|e| e.to_string())];
-    let entries = dir.and_then(|dir| std::fs::read_dir(dir).ok()).into_iter().flatten();
+    let entries = dir
+        .and_then(|dir| std::fs::read_dir(dir).ok())
+        .into_iter()
+        .flatten();
     let mut files: Vec<_> = entries
         .flatten()
         .map(|entry| entry.path())
@@ -135,18 +151,31 @@ pub fn paint_card(asked: Option<Paint>) -> Element<'static, Message> {
     let out = column![heading("All effects")];
     let Some(paint) = asked else {
         return card(
-            out.push(hint("Set the saved color of all 17 color effects, for Fn+[ and Fn+]."))
-                .push(plain("Paint in CyberPastel", Some(Message::AskPaint(Paint::CyberPastel))))
-                .push(plain("Back to rainbow", Some(Message::AskPaint(Paint::Dazzle)))),
+            out.push(hint(
+                "Set the saved color of all 17 color effects, for Fn+[ and Fn+].",
+            ))
+            .push(plain(
+                "Paint in CyberPastel",
+                Some(Message::AskPaint(Paint::CyberPastel)),
+            ))
+            .push(plain(
+                "Back to rainbow",
+                Some(Message::AskPaint(Paint::Dazzle)),
+            )),
         );
     };
     let warning = "This replaces the saved color of all 17, and any variants you picked. \
                    Undo brings back only the effect showing now. The board flashes through \
                    them for a few seconds.";
-    card(out.push(text(warning).size(13).color(ORCHID)).push(
-        row![primary("Replace all 17", Message::Paint(paint)), plain("Cancel", Some(Message::CancelPaint))]
+    card(
+        out.push(text(warning).size(13).color(ORCHID)).push(
+            row![
+                primary("Replace all 17", Message::Paint(paint)),
+                plain("Cancel", Some(Message::CancelPaint))
+            ]
             .spacing(8),
-    ))
+        ),
+    )
 }
 
 pub fn screen([r, g, b]: Rgb) -> Color {
@@ -158,12 +187,23 @@ fn chip<'a>(label: impl text::IntoFragment<'a>, on: bool, pick: Pick) -> Element
 }
 
 fn setting<'a>(name: &'a str, chips: Vec<Element<'a, Message>>) -> Element<'a, Message> {
-    let chips = row(chips).spacing(6).align_y(Center).wrap().vertical_spacing(6);
-    row![text(name).size(14).color(MUTED).width(90), chips].align_y(Center).into()
+    let chips = row(chips)
+        .spacing(6)
+        .align_y(Center)
+        .wrap()
+        .vertical_spacing(6);
+    row![text(name).size(14).color(MUTED).width(90), chips]
+        .align_y(Center)
+        .into()
 }
 
 fn levels<'a>(name: &'a str, on: u8, pick: fn(u8) -> Pick) -> Element<'a, Message> {
-    setting(name, (0..=4).map(|n| chip(n.to_string(), n == on, pick(n))).collect())
+    setting(
+        name,
+        (0..=4)
+            .map(|n| chip(n.to_string(), n == on, pick(n)))
+            .collect(),
+    )
 }
 
 pub fn effect<'a>(app: &'a App, now: &'a Lights) -> Element<'a, Message> {
@@ -180,13 +220,16 @@ pub fn effect<'a>(app: &'a App, now: &'a Lights) -> Element<'a, Message> {
         _ if themed => hint("Showing a theme. Pick an effect to leave it."),
         Err(e) => text(e.to_string()).size(13).color(ERROR).into(),
         Ok(false) => hint("This is what the board shows now."),
-        Ok(true) => {
-            row![primary("Apply lighting", Message::ApplyLights), plain("Reset", Some(Message::ResetDraft))]
-                .spacing(8)
-                .into()
-        }
+        Ok(true) => row![
+            primary("Apply lighting", Message::ApplyLights),
+            plain("Reset", Some(Message::ResetDraft))
+        ]
+        .spacing(8)
+        .into(),
     };
-    let top = row![heading("Effect"), space::horizontal(), action].height(34).align_y(Center);
+    let top = row![heading("Effect"), space::horizontal(), action]
+        .height(34)
+        .align_y(Center);
     let mut out = column![top, row(modes).spacing(6).wrap().vertical_spacing(6)];
     if mode.id != 0 || themed {
         out = out.push(levels("Brightness", draft.level(now), Pick::Brightness));
@@ -195,18 +238,30 @@ pub fn effect<'a>(app: &'a App, now: &'a Lights) -> Element<'a, Message> {
         return card(out);
     }
     if mode.speed {
-        out = out.push(levels("Speed", draft.speed.unwrap_or(now.speed()), Pick::Speed));
+        out = out.push(levels(
+            "Speed",
+            draft.speed.unwrap_or(now.speed()),
+            Pick::Speed,
+        ));
     }
     if mode.options > 1 {
         let on = draft.option.unwrap_or(if same { now.option() } else { 0 });
-        let name = if mode.name == "picture" { "Slot" } else { "Variant" };
+        let name = if mode.name == "picture" {
+            "Slot"
+        } else {
+            "Variant"
+        };
         let chips = (0..mode.options).map(|n| chip(n.to_string(), n == on, Pick::Variant(n)));
         out = out.push(setting(name, chips.collect()));
     }
     if mode.color {
         let keep = draft.color.is_empty() && !draft.dazzle;
         let dazzle = draft.dazzle || (keep && now.dazzle());
-        let kept = if now.dazzle() { "Keep dazzle" } else { "Keep color" };
+        let kept = if now.dazzle() {
+            "Keep dazzle"
+        } else {
+            "Keep color"
+        };
         let mut chips = vec![
             chip(kept, keep, Pick::KeepColor),
             chip("Dazzle", dazzle, Pick::Dazzle),
@@ -214,7 +269,10 @@ pub fn effect<'a>(app: &'a App, now: &'a Lights) -> Element<'a, Message> {
         for (name, color) in SWATCHES {
             let [r, g, b, _] = color.into_rgba8();
             let code = format!("{r:02X}{g:02X}{b:02X}");
-            let on = draft.color.trim_start_matches('#').eq_ignore_ascii_case(&code);
+            let on = draft
+                .color
+                .trim_start_matches('#')
+                .eq_ignore_ascii_case(&code);
             chips.push(
                 button(text(name).size(13).color(color))
                     .padding([5, 11])
@@ -250,16 +308,27 @@ pub fn theme_list<'a>(app: &'a App, now: Option<&Lights>) -> Element<'a, Message
     }
     let dark = now.is_some_and(|now| app.draft.level(now) == 0);
     if app.draft.theme.is_some() && dark {
-        out = out.push(text("Brightness 0 would hide the theme.").size(13).color(ERROR));
+        out = out.push(
+            text("Brightness 0 would hide the theme.")
+                .size(13)
+                .color(ERROR),
+        );
     } else if app.draft.theme.is_some() {
         out = out
-            .push(hint("Replaces picture slot 4 only. The old picture is saved first."))
+            .push(hint(
+                "Replaces picture slot 4 only. The old picture is saved first.",
+            ))
             .push(
-                row![primary("Apply theme", Message::ApplyTheme), plain("Reset", Some(Message::ResetDraft))]
-                    .spacing(8),
+                row![
+                    primary("Apply theme", Message::ApplyTheme),
+                    plain("Reset", Some(Message::ResetDraft))
+                ]
+                .spacing(8),
             );
     } else {
         out = out.push(hint("Pick one to preview it on the keys above."));
     }
-    card(out.push(hint("Your own go in ~/.config/gk68/themes. Restart to load new ones.")))
+    card(out.push(hint(
+        "Your own go in ~/.config/gk68/themes. Restart to load new ones.",
+    )))
 }

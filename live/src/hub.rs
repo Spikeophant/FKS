@@ -58,7 +58,14 @@ fn lock(inner: &Mutex<Inner>) -> MutexGuard<'_, Inner> {
 impl Hub {
     pub fn new(tell: impl Fn(Heard) + Send + Sync + 'static) -> Self {
         let tell = Arc::new(tell);
-        Self(Arc::new(Mutex::new(Inner { next: 0, to: vec![], browse: false, listener: 0, running: None, tell })))
+        Self(Arc::new(Mutex::new(Inner {
+            next: 0,
+            to: vec![],
+            browse: false,
+            listener: 0,
+            running: None,
+            tell,
+        })))
     }
 
     pub fn add(&self) -> (u64, Receiver<Event>) {
@@ -112,7 +119,11 @@ impl Hub {
         let call = ("example".to_owned(), number);
         // Far from the numbers that desktops give, which count from 1.
         let shown = u32::MAX - number as u32;
-        let message = Message { app: "Example".into(), title: format!("Message {number}"), body: "This is only a test.".into() };
+        let message = Message {
+            app: "Example".into(),
+            title: format!("Message {number}"),
+            body: "This is only a test.".into(),
+        };
         let _ = to.send(Event::New(call.clone(), message));
         let _ = to.send(Event::Numbered(call, shown));
         let hub = self.0.clone();
@@ -175,11 +186,21 @@ mod tests {
     use super::*;
 
     fn new(app: &str) -> Event {
-        Event::New((":1".into(), 1), Message { app: app.into(), title: "secret".into(), body: String::new() })
+        Event::New(
+            (":1".into(), 1),
+            Message {
+                app: app.into(),
+                title: "secret".into(),
+                body: String::new(),
+            },
+        )
     }
 
     fn names(names: &[&str]) -> Apps {
-        Apps { all: false, names: names.iter().map(|&name| name.into()).collect() }
+        Apps {
+            all: false,
+            names: names.iter().map(|&name| name.into()).collect(),
+        }
     }
 
     #[test]
@@ -194,7 +215,13 @@ mod tests {
             pass_on(&hub.0, 0, new(app));
         }
         assert_eq!(first.try_iter().collect::<Vec<_>>(), [new("signal")]);
-        hub.choose(one, Apps { all: true, names: vec![] });
+        hub.choose(
+            one,
+            Apps {
+                all: true,
+                names: vec![],
+            },
+        );
         pass_on(&hub.0, 0, new("Bank"));
         // What has no text goes to everyone.
         pass_on(&hub.0, 0, Event::Closed(3));
@@ -203,7 +230,10 @@ mod tests {
         assert!(told.try_recv().is_err(), "names only while someone looks");
         lock(&hub.0).browse = true;
         pass_on(&hub.0, 0, new("Bank"));
-        assert_eq!(told.try_iter().collect::<Vec<_>>(), [Heard::App("Bank".into())]);
+        assert_eq!(
+            told.try_iter().collect::<Vec<_>>(),
+            [Heard::App("Bank".into())]
+        );
         // An old listener is not heard.
         assert!(!pass_on(&hub.0, 9, new("Bank")));
         hub.remove(one);
@@ -235,11 +265,16 @@ mod tests {
         let mut call = None;
         while call.is_none() {
             if let Event::New(from, message) = next() {
-                assert_eq!((message.app.as_str(), message.title.as_str()), ("gk68-test", "hello"));
+                assert_eq!(
+                    (message.app.as_str(), message.title.as_str()),
+                    ("gk68-test", "hello")
+                );
                 call = Some(from);
             }
         }
-        while !matches!(next(), Event::Numbered(from, number) if Some(&from) == call.as_ref() && number > 0) {}
+        while !matches!(next(), Event::Numbered(from, number) if Some(&from) == call.as_ref() && number > 0)
+        {
+        }
         hub.remove(id);
         hub.refresh(false);
         assert!(lock(&hub.0).running.is_none());

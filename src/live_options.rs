@@ -26,8 +26,12 @@ enum Register {
     AutoOs,
 }
 
-const REGISTERS: [Register; 4] =
-    [Register::Rate, Register::Options, Register::Sleep, Register::AutoOs];
+const REGISTERS: [Register; 4] = [
+    Register::Rate,
+    Register::Options,
+    Register::Sleep,
+    Register::AutoOs,
+];
 
 impl Register {
     fn name(self) -> &'static str {
@@ -50,7 +54,11 @@ impl Register {
         match self {
             Self::Rate => &[Change::Rate(0)],
             Self::Options => &[Change::Mac(false), Change::WasdSwap(false)],
-            Self::Sleep => &[Change::Sleep(Bluetooth, 1), Change::Sleep(Wireless, 1), Change::Sleep(BluetoothDeep, 1)],
+            Self::Sleep => &[
+                Change::Sleep(Bluetooth, 1),
+                Change::Sleep(Wireless, 1),
+                Change::Sleep(BluetoothDeep, 1),
+            ],
             Self::AutoOs => &[],
         }
     }
@@ -93,7 +101,9 @@ impl OptionFrame {
     fn new(register: Register, wanted: &Page) -> Result<Self> {
         register.check(wanted)?;
         if register == Register::AutoOs {
-            return Err(Error::other("This keyboard ignores the OS detection setting"));
+            return Err(Error::other(
+                "This keyboard ignores the OS detection setting",
+            ));
         }
         let mut out = *wanted;
         out[0] &= 0x7f;
@@ -133,7 +143,10 @@ impl Change {
         };
         let minutes = || {
             let digits = !value.is_empty() && value.bytes().all(|b| b.is_ascii_digit());
-            let n = value.parse().ok().filter(|n| digits && (1..=MAX_MINUTES).contains(n));
+            let n = value
+                .parse()
+                .ok()
+                .filter(|n| digits && (1..=MAX_MINUTES).contains(n));
             n.ok_or_else(|| Error::other(format!("{name} takes 1 to {MAX_MINUTES} minutes")))
         };
         Ok(match name {
@@ -202,7 +215,11 @@ impl Change {
             Self::Sleep(timer, _) => {
                 let s = seconds(page, timer as usize);
                 let name = ["Bluetooth sleep", "2.4 GHz sleep", "Bluetooth deep sleep"];
-                let rest = if s % 60 == 0 { String::new() } else { format!(" {} s", s % 60) };
+                let rest = if s % 60 == 0 {
+                    String::new()
+                } else {
+                    format!(" {} s", s % 60)
+                };
                 format!("{} {} min{rest}", name[timer as usize], s / 60)
             }
         }
@@ -219,7 +236,9 @@ impl Options {
     }
 
     pub fn has(&self, change: Change) -> bool {
-        change.apply(self.page(change)).is_ok_and(|page| page == *self.page(change))
+        change
+            .apply(self.page(change))
+            .is_ok_and(|page| page == *self.page(change))
     }
 
     /// The setting in words, now and after the change.
@@ -246,7 +265,11 @@ impl Saved {
     /// What it would change, in words, now and after.
     pub fn changes(&self, now: &Options) -> Vec<(String, String)> {
         let now = &now.0[self.register as usize];
-        let pairs = self.register.settings().iter().map(|s| (s.describe(now), s.describe(&self.page)));
+        let pairs = self
+            .register
+            .settings()
+            .iter()
+            .map(|s| (s.describe(now), s.describe(&self.page)));
         pairs.filter(|(a, b)| a != b).collect()
     }
 }
@@ -282,9 +305,13 @@ impl State {
     fn read(dev: &mut impl Port) -> Result<Self> {
         let registers = read_registers(dev)?;
         let mut others = vec![];
-        for (name, op) in
-            [("profile", 0x84), ("power", 0x85), ("debounce", 0x86), ("rgb", 0x87), ("side_rgb", 0x88)]
-        {
+        for (name, op) in [
+            ("profile", 0x84),
+            ("power", 0x85),
+            ("debounce", 0x86),
+            ("rgb", 0x87),
+            ("side_rgb", 0x88),
+        ] {
             others.push((name, dev.query([op, 0, 0, 0, 0])?));
         }
         for p in 0..8 {
@@ -314,7 +341,10 @@ impl State {
         if wrong.is_empty() {
             return Ok(());
         }
-        Err(Error::other(format!("unexpected values in {}", wrong.join(", "))))
+        Err(Error::other(format!(
+            "unexpected values in {}",
+            wrong.join(", ")
+        )))
     }
 }
 
@@ -333,7 +363,10 @@ fn write_checked(
     expected: &State,
     pause: &impl Fn(Duration),
 ) -> Result<()> {
-    dev.write_option(&OptionFrame::new(register, &expected.registers[register as usize])?)?;
+    dev.write_option(&OptionFrame::new(
+        register,
+        &expected.registers[register as usize],
+    )?)?;
     pause(SETTLE);
     expected.expect(dev)
 }
@@ -351,7 +384,10 @@ fn put_back(
         if result.is_ok() {
             return Ok(());
         }
-        for register in REGISTERS.into_iter().filter(|&r| r != changed && r != Register::AutoOs) {
+        for register in REGISTERS
+            .into_iter()
+            .filter(|&r| r != changed && r != Register::AutoOs)
+        {
             let old = &before.registers[register as usize];
             if dev.query(register.read()).is_ok_and(|now| now != *old) {
                 dev.write_option(&OptionFrame::new(register, old)?)?;
@@ -398,7 +434,9 @@ pub fn option_set(
     let register = change.register();
     let wanted = change.apply(&before.registers[register as usize])?;
     let describe = |page: &Page| change.describe(page);
-    replace(dev, &id, &before, register, wanted, describe, save, confirm, pause, out)
+    replace(
+        dev, &id, &before, register, wanted, describe, save, confirm, pause, out,
+    )
 }
 
 /// The settings from a backup, as a change like any other.
@@ -412,14 +450,22 @@ pub fn option_set_from(
 ) -> Result<()> {
     let (id, before) = preflight(dev)?;
     if file["identity"] != id {
-        return Err(Error::other("Not a usable settings backup: saved from a different model or firmware"));
+        return Err(Error::other(
+            "Not a usable settings backup: saved from a different model or firmware",
+        ));
     }
     let Saved { register, page } = saved_option(file)?;
     let describe = |page: &Page| {
-        let all: Vec<_> = register.settings().iter().map(|s| s.describe(page)).collect();
+        let all: Vec<_> = register
+            .settings()
+            .iter()
+            .map(|s| s.describe(page))
+            .collect();
         all.join(", ")
     };
-    replace(dev, &id, &before, register, page, describe, save, confirm, pause, out)
+    replace(
+        dev, &id, &before, register, page, describe, save, confirm, pause, out,
+    )
 }
 
 /// Accepts only an intact file from option_set.
@@ -432,12 +478,20 @@ pub(crate) fn saved_option(file: &Value) -> Result<Saved> {
         registers[register as usize] = page;
     }
     let setting = REGISTERS.into_iter().find(|r| r.name() == file["setting"]);
-    let register = setting.filter(|&r| r != Register::AutoOs).ok_or_else(|| bad("not for one setting"))?;
-    let state = State { registers, others: vec![] };
+    let register = setting
+        .filter(|&r| r != Register::AutoOs)
+        .ok_or_else(|| bad("not for one setting"))?;
+    let state = State {
+        registers,
+        others: vec![],
+    };
     if *file != record(&file["identity"], register.name(), &state) {
         return Err(bad("unexpected contents"));
     }
-    Ok(Saved { register, page: registers[register as usize] })
+    Ok(Saved {
+        register,
+        page: registers[register as usize],
+    })
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -536,13 +590,23 @@ pub fn option_test(
     pause: impl Fn(Duration),
     out: &mut impl Write,
 ) -> Result<()> {
-    let _ = writeln!(out, "Reading everything first. This takes about 20 seconds.");
+    let _ = writeln!(
+        out,
+        "Reading everything first. This takes about 20 seconds."
+    );
     let (id, before) = preflight(dev)?;
     let all = everything(dev)?;
     let [rate, options, sleep, _] = &before.registers;
     let minutes = seconds(sleep, 0) / 60;
     let changes = [
-        Change::Sleep(Timer::Bluetooth, if minutes > 1 { minutes - 1 } else { minutes + 1 }),
+        Change::Sleep(
+            Timer::Bluetooth,
+            if minutes > 1 {
+                minutes - 1
+            } else {
+                minutes + 1
+            },
+        ),
         Change::Mac(options[1] == 0),
         Change::WasdSwap(options[5] == 0),
         Change::Rate(if rate[2] < 6 { rate[2] + 1 } else { 5 }),
@@ -581,10 +645,15 @@ pub fn option_test(
     let _ = writeln!(out, "Reading everything again to compare.");
     let after = everything(dev)?;
     let groups = all.as_object().into_iter().flatten();
-    let differ: Vec<&str> =
-        groups.filter(|(name, old)| after[name.as_str()] != **old).map(|(name, _)| name.as_str()).collect();
+    let differ: Vec<&str> = groups
+        .filter(|(name, old)| after[name.as_str()] != **old)
+        .map(|(name, _)| name.as_str())
+        .collect();
     if !differ.is_empty() {
-        return Err(Error::other(format!("CHANGED BY THE TEST: {}", differ.join(", "))));
+        return Err(Error::other(format!(
+            "CHANGED BY THE TEST: {}",
+            differ.join(", ")
+        )));
     }
     if !failed.is_empty() {
         return Err(Error::other(format!(
@@ -641,7 +710,11 @@ mod tests {
             page(Register::Sleep, 8, &sleep),
             page(Register::AutoOs, 1, &[0]),
         ];
-        Sim { registers, debounce: 10, ..Sim::default() }
+        Sim {
+            registers,
+            debounce: 10,
+            ..Sim::default()
+        }
     }
 
     impl Port for Sim {
@@ -676,7 +749,10 @@ mod tests {
             if self.ignored.contains(&n) {
                 return Ok(());
             }
-            let r = REGISTERS.into_iter().find(|r| r.read()[0] == b[0] | 0x80).unwrap();
+            let r = REGISTERS
+                .into_iter()
+                .find(|r| r.read()[0] == b[0] | 0x80)
+                .unwrap();
             self.registers[r as usize][r.fields()].copy_from_slice(&b[r.fields()]);
             if self.drags_os && r == Register::Rate && b[2] == 1 {
                 self.registers[1][1] = 1;
@@ -734,7 +810,9 @@ mod tests {
         result.unwrap();
         let (file, changed) = (saved.unwrap(), dev.registers.clone());
         assert_eq!(
-            saved_option(&file).unwrap().changes(&Options(changed.clone().try_into().unwrap())),
+            saved_option(&file)
+                .unwrap()
+                .changes(&Options(changed.clone().try_into().unwrap())),
             [("Polling 4000 Hz".into(), "Polling 8000 Hz".into())]
         );
         // The phrase is asked for, and without it the newer value is back.
@@ -748,7 +826,11 @@ mod tests {
             (result.map_err(|e| e.to_string()), kept)
         };
         let (result, kept) = from(&mut dev, false);
-        assert!(result.unwrap_err().contains("not confirmed. The old settings are back"));
+        assert!(
+            result
+                .unwrap_err()
+                .contains("not confirmed. The old settings are back")
+        );
         assert!(kept.is_some() && dev.registers == changed);
         let (result, kept) = from(&mut dev, true);
         result.unwrap();
@@ -757,12 +839,29 @@ mod tests {
         option_restore(&mut dev, &kept.unwrap(), |_| (), &mut vec![]).unwrap();
         assert!(dev.registers == changed);
         let sent = dev.writes.len();
-        let mut other = Sim { wrong_model: true, ..dev.clone() };
+        let mut other = Sim {
+            wrong_model: true,
+            ..dev.clone()
+        };
         assert!(from(&mut other, true).0.is_err() && other.writes.len() == sent);
-        for (key, value) in [("setting", json!("all")), ("setting", json!("auto_os")), ("extra", json!(1))] {
+        for (key, value) in [
+            ("setting", json!("all")),
+            ("setting", json!("auto_os")),
+            ("extra", json!(1)),
+        ] {
             let mut bad = file.clone();
             bad[key] = value;
-            assert!(option_set_from(&mut dev, &bad, |_| panic!(), |_| panic!(), |_| (), &mut vec![]).is_err());
+            assert!(
+                option_set_from(
+                    &mut dev,
+                    &bad,
+                    |_| panic!(),
+                    |_| panic!(),
+                    |_| (),
+                    &mut vec![]
+                )
+                .is_err()
+            );
         }
         assert_eq!(dev.writes.len(), sent);
     }
@@ -784,7 +883,10 @@ mod tests {
             let (result, saved) = set(&mut dev, change, may_stop(change).then_some(true));
             result.unwrap();
             let frame = dev.writes[0];
-            assert_eq!((dev.writes.len(), frame[0], &frame[at..at + bytes.len()]), (1, op, bytes));
+            assert_eq!(
+                (dev.writes.len(), frame[0], &frame[at..at + bytes.len()]),
+                (1, op, bytes)
+            );
             // Fields not asked for keep what the board had.
             let r = change.register();
             let mut rest = frame;
@@ -795,7 +897,10 @@ mod tests {
             assert_eq!((dev.registers, dev.writes.len()), (before, 2));
         }
         for op in [3, 9, 0x11, 0x17] {
-            assert!(packet([op, 0, 0, 0, 0]).is_err(), "setters stay out of the read list");
+            assert!(
+                packet([op, 0, 0, 0, 0]).is_err(),
+                "setters stay out of the read list"
+            );
         }
     }
 
@@ -807,11 +912,23 @@ mod tests {
         assert!(now.has(Change::Mac(false)) && now.has(Change::Sleep(Timer::BluetoothDeep, 28)));
         assert_eq!(now.minutes(Timer::Wireless), Some(2));
         let (old, new) = now.preview(Change::Rate(3)).unwrap();
-        assert_eq!((old.as_str(), new.as_str()), ("Polling 8000 Hz", "Polling 1000 Hz"));
+        assert_eq!(
+            (old.as_str(), new.as_str()),
+            ("Polling 8000 Hz", "Polling 1000 Hz")
+        );
         assert!(now.preview(Change::Sleep(Timer::Bluetooth, 29)).is_err());
         dev.registers[2][8] = 0x79;
-        assert_eq!(read_options(&mut dev).unwrap().minutes(Timer::Bluetooth), None);
-        assert!(read_options(&mut Sim { unstable: true, ..sim() }).is_err());
+        assert_eq!(
+            read_options(&mut dev).unwrap().minutes(Timer::Bluetooth),
+            None
+        );
+        assert!(
+            read_options(&mut Sim {
+                unstable: true,
+                ..sim()
+            })
+            .is_err()
+        );
         // The one the board ignored can no longer be sent.
         assert!(OptionFrame::new(Register::AutoOs, &dev.registers[3]).is_err());
     }
@@ -834,21 +951,55 @@ mod tests {
         }
         // 28 minutes is the deep timer now, so light sleep cannot be later.
         let mut dev = sim();
-        assert!(set(&mut dev, Change::Sleep(Timer::Bluetooth, 29), None).0.is_err());
+        assert!(
+            set(&mut dev, Change::Sleep(Timer::Bluetooth, 29), None)
+                .0
+                .is_err()
+        );
         assert!(dev.writes.is_empty());
-        for (r, at, value) in [(0, 2, 7), (1, 1, 2), (1, 2, 1), (1, 4, 6), (2, 15, 255), (3, 1, 2), (3, 9, 1)] {
+        for (r, at, value) in [
+            (0, 2, 7),
+            (1, 1, 2),
+            (1, 2, 1),
+            (1, 4, 6),
+            (2, 15, 255),
+            (3, 1, 2),
+            (3, 9, 1),
+        ] {
             let mut dev = sim();
             dev.registers[r][at] = value;
             let (result, saved) = set(&mut dev, Change::Mac(true), None);
-            assert!(result.is_err() && saved.is_none() && dev.writes.is_empty(), "{r} {at}");
+            assert!(
+                result.is_err() && saved.is_none() && dev.writes.is_empty(),
+                "{r} {at}"
+            );
         }
-        for mut dev in [Sim { wrong_model: true, ..sim() }, Sim { unstable: true, ..sim() }] {
+        for mut dev in [
+            Sim {
+                wrong_model: true,
+                ..sim()
+            },
+            Sim {
+                unstable: true,
+                ..sim()
+            },
+        ] {
             let (result, saved) = set(&mut dev, Change::Mac(true), None);
             assert!(result.is_err() && saved.is_none() && dev.writes.is_empty());
         }
         let mut dev = sim();
         let full = |_: &Value| Err(Error::other("disk full"));
-        assert!(option_set(&mut dev, Change::Mac(true), full, |_| Ok(true), |_| (), &mut vec![]).is_err());
+        assert!(
+            option_set(
+                &mut dev,
+                Change::Mac(true),
+                full,
+                |_| Ok(true),
+                |_| (),
+                &mut vec![]
+            )
+            .is_err()
+        );
         assert!(dev.writes.is_empty());
     }
 
@@ -857,7 +1008,10 @@ mod tests {
         assert!(!PHRASE.contains(['w', 'a', 's', 'd']));
         for change in [Change::Rate(3), Change::WasdSwap(true)] {
             let mut dev = sim();
-            let error = set(&mut dev, change, Some(false)).0.unwrap_err().to_string();
+            let error = set(&mut dev, change, Some(false))
+                .0
+                .unwrap_err()
+                .to_string();
             assert!(error.contains("not confirmed") && error.contains("back and verified"));
             assert_eq!(dev.registers, sim().registers);
         }
@@ -868,22 +1022,52 @@ mod tests {
 
     #[test]
     fn problems_are_undone_or_loud() {
-        let mut dev = Sim { ignored: vec![1], ..sim() };
-        let error = set(&mut dev, Change::Mac(true), None).0.unwrap_err().to_string();
+        let mut dev = Sim {
+            ignored: vec![1],
+            ..sim()
+        };
+        let error = set(&mut dev, Change::Mac(true), None)
+            .0
+            .unwrap_err()
+            .to_string();
         assert!(error.contains("options") && error.contains("back and verified"));
 
-        let mut dev = Sim { side_effect: Some(1), ..sim() };
-        let error = set(&mut dev, Change::Mac(true), None).0.unwrap_err().to_string();
-        assert!(error.contains("debounce") && error.contains(STUCK), "{error}");
+        let mut dev = Sim {
+            side_effect: Some(1),
+            ..sim()
+        };
+        let error = set(&mut dev, Change::Mac(true), None)
+            .0
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.contains("debounce") && error.contains(STUCK),
+            "{error}"
+        );
 
         // The OS moved too. Both must come back.
-        let mut dev = Sim { drags_os: true, ..sim() };
-        let error = set(&mut dev, Change::Rate(1), None).0.unwrap_err().to_string();
-        assert!(error.contains("options") && error.contains("back and verified"), "{error}");
+        let mut dev = Sim {
+            drags_os: true,
+            ..sim()
+        };
+        let error = set(&mut dev, Change::Rate(1), None)
+            .0
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.contains("options") && error.contains("back and verified"),
+            "{error}"
+        );
         assert_eq!(dev.registers, sim().registers);
 
-        let mut dev = Sim { unplugged_after: Some(0), ..sim() };
-        let error = set(&mut dev, Change::Rate(1), Some(true)).0.unwrap_err().to_string();
+        let mut dev = Sim {
+            unplugged_after: Some(0),
+            ..sim()
+        };
+        let error = set(&mut dev, Change::Rate(1), Some(true))
+            .0
+            .unwrap_err()
+            .to_string();
         assert!(error.contains(STUCK) && error.contains("plug it back in"));
     }
 
@@ -892,7 +1076,9 @@ mod tests {
         let mut dev = sim();
         let good = set(&mut dev, Change::Mac(true), None).1.unwrap();
         // A later change to another register survives the restore.
-        set(&mut dev, Change::Sleep(Timer::Bluetooth, 5), None).0.unwrap();
+        set(&mut dev, Change::Sleep(Timer::Bluetooth, 5), None)
+            .0
+            .unwrap();
         for (key, value) in [
             ("kind", json!("rgb_original")),
             ("identity", json!(null)),
@@ -902,7 +1088,10 @@ mod tests {
         ] {
             let mut file = good.clone();
             file[key] = value;
-            assert!(option_restore(&mut dev, &file, |_| (), &mut vec![]).is_err(), "{key}");
+            assert!(
+                option_restore(&mut dev, &file, |_| (), &mut vec![]).is_err(),
+                "{key}"
+            );
         }
         let mut file = good.clone();
         file["registers"]["rate"] = json!(hex(&page(Register::Rate, 2, &[9])));
@@ -917,20 +1106,32 @@ mod tests {
         let mut dev = sim();
         let (result, out) = test(&mut dev);
         result.unwrap();
-        assert_eq!((dev.registers.clone(), out.matches("Passed").count()), (sim().registers, 4));
+        assert_eq!(
+            (dev.registers.clone(), out.matches("Passed").count()),
+            (sim().registers, 4)
+        );
         let ops: Vec<_> = dev.writes.iter().map(|w| w[0]).collect();
         assert_eq!(ops, [0x11, 0x11, 9, 9, 9, 9, 3, 3]);
 
         // One that is ignored is named, and the rest still run.
-        let mut dev = Sim { ignored: vec![5], ..sim() };
+        let mut dev = Sim {
+            ignored: vec![5],
+            ..sim()
+        };
         let (result, out) = test(&mut dev);
         assert!(result.unwrap_err().to_string().contains("1 of 4"));
-        assert_eq!((dev.registers.clone(), out.matches("Passed").count()), (sim().registers, 3));
+        assert_eq!(
+            (dev.registers.clone(), out.matches("Passed").count()),
+            (sim().registers, 3)
+        );
 
         // An undo that fails stops at once, and the saved file can finish it,
         // whichever setting it was.
         for stuck in [2, 4, 6, 8] {
-            let mut dev = Sim { ignored: vec![stuck, stuck + 1], ..sim() };
+            let mut dev = Sim {
+                ignored: vec![stuck, stuck + 1],
+                ..sim()
+            };
             let mut saved = Value::Null;
             let keep = |v: &Value| {
                 saved = v.clone();
@@ -945,8 +1146,14 @@ mod tests {
         }
 
         // Something outside the watched settings is still noticed.
-        let mut dev = Sim { hidden: Some(4), ..sim() };
+        let mut dev = Sim {
+            hidden: Some(4),
+            ..sim()
+        };
         let error = test(&mut dev).0.unwrap_err().to_string();
-        assert!(error.contains("CHANGED BY THE TEST") && error.contains("macro0"), "{error}");
+        assert!(
+            error.contains("CHANGED BY THE TEST") && error.contains("macro0"),
+            "{error}"
+        );
     }
 }

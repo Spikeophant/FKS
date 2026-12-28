@@ -61,15 +61,25 @@ fn named(keys: &Keys) -> Value {
         Does::Action(action) => binding(*action),
         Does::Macro(name) => format!("macro:{name}"),
     };
-    keys.iter().map(|(&slot, does)| (position(slot), Value::from(action(does)))).collect::<Object<_, _>>().into()
+    keys.iter()
+        .map(|(&slot, does)| (position(slot), Value::from(action(does))))
+        .collect::<Object<_, _>>()
+        .into()
 }
 
 impl Layer {
     /// "keys" and "fn" with KEY: ACTION or KEY: "macro:NAME", and "macros".
     pub fn parse(file: &Value) -> Result<Self> {
-        let all = file.as_object().ok_or_else(|| Error::other("Expected a JSON object"))?;
-        if let Some(other) = all.keys().find(|k| !["keys", "fn", "macros"].contains(&k.as_str())) {
-            return Err(Error::other(format!("Unknown part {other}. Expected keys, fn or macros")));
+        let all = file
+            .as_object()
+            .ok_or_else(|| Error::other("Expected a JSON object"))?;
+        if let Some(other) = all
+            .keys()
+            .find(|k| !["keys", "fn", "macros"].contains(&k.as_str()))
+        {
+            return Err(Error::other(format!(
+                "Unknown part {other}. Expected keys, fn or macros"
+            )));
         }
         let none = Object::new();
         let part = |name: &str| match all.get(name) {
@@ -77,8 +87,15 @@ impl Layer {
             Some(Value::Object(part)) => Ok(part),
             Some(_) => Err(Error::other(format!("{name} is not a JSON object"))),
         };
-        let macros = part("macros")?.iter().map(|(name, what)| (name.clone(), what.clone())).collect();
-        Ok(Self { keys: keys(part("keys")?)?, combos: keys(part("fn")?)?, macros })
+        let macros = part("macros")?
+            .iter()
+            .map(|(name, what)| (name.clone(), what.clone()))
+            .collect();
+        Ok(Self {
+            keys: keys(part("keys")?)?,
+            combos: keys(part("fn")?)?,
+            macros,
+        })
     }
 
     pub fn json(&self) -> Value {
@@ -120,13 +137,16 @@ impl Memory {
 
     fn read(&self) -> Object<String, Value> {
         let text = self.0.as_ref().and_then(|path| fs::read(path).ok());
-        text.and_then(|text| serde_json::from_slice(&text).ok()).unwrap_or_default()
+        text.and_then(|text| serde_json::from_slice(&text).ok())
+            .unwrap_or_default()
     }
 
     /// The whole layer, if all of it is known.
     pub fn layer(&self) -> Option<Layer> {
         let known = self.read();
-        let all = [Map::Plain, Map::Fn, Map::Macros].iter().all(|map| known.contains_key(part(*map)));
+        let all = [Map::Plain, Map::Fn, Map::Macros]
+            .iter()
+            .all(|map| known.contains_key(part(*map)));
         all.then(|| Layer::parse(&known.into()).ok())?
     }
 
@@ -143,7 +163,12 @@ impl Memory {
         }
     }
 
-    pub(super) fn keep(&self, mut known: Object<String, Value>, layer: &Layer, changed: &[Map]) -> Result<()> {
+    pub(super) fn keep(
+        &self,
+        mut known: Object<String, Value>,
+        layer: &Layer,
+        changed: &[Map],
+    ) -> Result<()> {
         let Some(path) = &self.0 else {
             return Ok(());
         };
@@ -151,7 +176,9 @@ impl Memory {
         for map in changed {
             known.insert(part(*map).into(), all[part(*map)].take());
         }
-        let path = path.to_str().ok_or_else(|| Error::other("The path is not valid UTF-8"))?;
+        let path = path
+            .to_str()
+            .ok_or_else(|| Error::other("The path is not valid UTF-8"))?;
         crate::save(path, &known.into())
     }
 }
@@ -168,7 +195,9 @@ mod tests {
         let slots = || (0..128).filter(|&slot| can_change(slot, false));
         assert_eq!(slots().count(), 62);
         for (n, action) in choices().enumerate() {
-            layer.keys.insert(slots().nth(n % 62).unwrap(), Does::Action(action));
+            layer
+                .keys
+                .insert(slots().nth(n % 62).unwrap(), Does::Action(action));
             assert!(Layer::parse(&layer.json()).unwrap() == layer, "{action:x}");
             // Later on no letters are left to type the phrase with.
             if let Err(e) = super::super::remap::Change::of(&layer) {

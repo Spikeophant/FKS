@@ -35,22 +35,37 @@ impl Busy {
     fn read(&mut self, stat: &str) -> Option<u8> {
         let first = stat.lines().next()?.strip_prefix("cpu ")?;
         // User, nice, system, idle, waiting for disks, and more. Guests are in user already.
-        let times: Vec<u64> = first.split_whitespace().take(8).map_while(|n| n.parse().ok()).collect();
+        let times: Vec<u64> = first
+            .split_whitespace()
+            .take(8)
+            .map_while(|n| n.parse().ok())
+            .collect();
         let idle = times.get(3)? + times.get(4)?;
         let new = [times.iter().sum(), idle];
         let [all, idle] = std::array::from_fn(|i| new[i].saturating_sub(self.0.unwrap_or(new)[i]));
         self.0 = Some(new);
-        Some((all.saturating_sub(idle) * 100).checked_div(all).unwrap_or(0) as u8)
+        Some(
+            (all.saturating_sub(idle) * 100)
+                .checked_div(all)
+                .unwrap_or(0) as u8,
+        )
     }
 }
 
 /// Percent of the memory that is not available.
 fn memory(info: &str) -> Option<u8> {
     let get = |name: &str| -> Option<u64> {
-        info.lines().find_map(|line| line.strip_prefix(name))?.split_whitespace().next()?.parse().ok()
+        info.lines()
+            .find_map(|line| line.strip_prefix(name))?
+            .split_whitespace()
+            .next()?
+            .parse()
+            .ok()
     };
     let (all, free) = (get("MemTotal:")?, get("MemAvailable:")?);
-    (all.saturating_sub(free) * 100).checked_div(all).map(|n| n as u8)
+    (all.saturating_sub(free) * 100)
+        .checked_div(all)
+        .map(|n| n as u8)
 }
 
 #[derive(Default)]
@@ -72,7 +87,14 @@ fn fill(canvas: &mut Canvas, [x, y, wide, high]: [i32; 4], color: Rgb) {
     }
 }
 
-fn graph(canvas: &mut Canvas, fonts: &mut FontSystem, top: i32, name: &str, list: &VecDeque<u8>, color: Rgb) {
+fn graph(
+    canvas: &mut Canvas,
+    fonts: &mut FontSystem,
+    top: i32,
+    name: &str,
+    list: &VecDeque<u8>,
+    color: Rgb,
+) {
     let now = list.back().copied().unwrap_or(0);
     canvas.text(fonts, &format!("{name}  {now}%"), top, 18.0, true, color);
     let top = top + 28;
@@ -80,19 +102,41 @@ fn graph(canvas: &mut Canvas, fonts: &mut FontSystem, top: i32, name: &str, list
     // The newest is on the right.
     for (n, &value) in list.iter().rev().enumerate() {
         let high = (i32::from(value) * HIGH / 100).max(1);
-        fill(canvas, [MARGIN + BAR * (BARS - 1 - n) as i32, top + HIGH - high, BAR, high], color);
+        fill(
+            canvas,
+            [
+                MARGIN + BAR * (BARS - 1 - n) as i32,
+                top + HIGH - high,
+                BAR,
+                high,
+            ],
+            color,
+        );
     }
 }
 
-fn draw(fonts: &mut FontSystem, at: Moment, load: &Load, message: Option<(Moment, &Message)>, size: Size) -> Vec<Rgb> {
+fn draw(
+    fonts: &mut FontSystem,
+    at: Moment,
+    load: &Load,
+    message: Option<(Moment, &Message)>,
+    size: Size,
+) -> Vec<Rgb> {
     let pixels = vec![INK; usize::from(size.width) * usize::from(size.height)];
     let mut canvas = Canvas { size, pixels };
     let time = |at: Moment| format!("{:02}:{:02}", at.hour, at.minute);
     canvas.text(fonts, &time(at), MARGIN, 64.0, true, TEXT);
     let days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-    let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    let months = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
     let name = |names: &[&'static str], n: u8| names.get(usize::from(n)).copied().unwrap_or("?");
-    let date = format!("{} {} {}", name(&days, at.weekday), name(&months, at.month.wrapping_sub(1)), at.day);
+    let date = format!(
+        "{} {} {}",
+        name(&days, at.weekday),
+        name(&months, at.month.wrapping_sub(1)),
+        at.day
+    );
     canvas.text(fonts, &date, 92, 20.0, false, LILAC);
     graph(&mut canvas, fonts, 128, "CPU", &load.cpu, CYAN);
     graph(&mut canvas, fonts, 212, "RAM", &load.memory, ORCHID);
@@ -115,7 +159,10 @@ fn draw(fonts: &mut FontSystem, at: Moment, load: &Load, message: Option<(Moment
 fn sample(fonts: &mut FontSystem, message: &Message, size: Size) -> std::io::Result<Vec<Rgb>> {
     let mut load = Load::default();
     for n in 0..BARS as i32 {
-        push(&mut load.cpu, (50 - (n % 23 - 11).abs() * 4 + n % 5 * 6) as u8);
+        push(
+            &mut load.cpu,
+            (50 - (n % 23 - 11).abs() * 4 + n % 5 * 6) as u8,
+        );
         push(&mut load.memory, (38 + n / 4) as u8);
     }
     let at = Moment::now()?;
@@ -139,14 +186,21 @@ impl Notes {
     pub fn take(&mut self, event: Event, came: Moment, since: Instant) {
         match event {
             Event::New(call, message) => {
-                self.0.push(Note { call, number: None, came, since, message });
+                self.0.push(Note {
+                    call,
+                    number: None,
+                    came,
+                    since,
+                    message,
+                });
                 if self.0.len() > MOST {
                     self.0.remove(0);
                 }
             }
             Event::Numbered(call, number) => {
                 // One that replaces another gets the same number.
-                self.0.retain(|note| note.number != Some(number) || note.call == call);
+                self.0
+                    .retain(|note| note.number != Some(number) || note.call == call);
                 if let Some(note) = self.0.iter_mut().rfind(|note| note.call == call) {
                     note.number = Some(number);
                 }
@@ -158,7 +212,8 @@ impl Notes {
     /// Returns whether any went away.
     pub fn expire(&mut self, now: Instant) -> bool {
         let before = self.0.len();
-        self.0.retain(|note| now.saturating_duration_since(note.since) < KEEP);
+        self.0
+            .retain(|note| now.saturating_duration_since(note.since) < KEEP);
         self.0.len() != before
     }
 
@@ -209,7 +264,10 @@ impl Page {
     pub fn wait(&mut self, time: Duration) {
         let end = Instant::now() + time;
         loop {
-            match self.messages.recv_timeout(end.saturating_duration_since(Instant::now())) {
+            match self
+                .messages
+                .recv_timeout(end.saturating_duration_since(Instant::now()))
+            {
                 Ok(message) => {
                     if let Ok(at) = Moment::now() {
                         self.keep(message, at);
@@ -246,16 +304,32 @@ impl Page {
         new |= self.notes.expire(Instant::now());
         if self.sampled.is_none_or(|last| last.elapsed() >= EVERY) {
             self.sampled = Some(Instant::now());
-            let read = |path| std::fs::read_to_string(path).map_err(Error::other).unwrap_or_default();
-            push(&mut self.load.cpu, self.busy.read(&read("/proc/stat")).unwrap_or(0));
-            push(&mut self.load.memory, memory(&read("/proc/meminfo")).unwrap_or(0));
+            let read = |path| {
+                std::fs::read_to_string(path)
+                    .map_err(Error::other)
+                    .unwrap_or_default()
+            };
+            push(
+                &mut self.load.cpu,
+                self.busy.read(&read("/proc/stat")).unwrap_or(0),
+            );
+            push(
+                &mut self.load.memory,
+                memory(&read("/proc/meminfo")).unwrap_or(0),
+            );
             new = true;
         }
         if !new {
             return Next::Same;
         }
         self.minute = Some(at.minute);
-        Next::Show(draw(&mut self.fonts, at, &self.load, self.notes.newest(), size))
+        Next::Show(draw(
+            &mut self.fonts,
+            at,
+            &self.load,
+            self.notes.newest(),
+            size,
+        ))
     }
 }
 
@@ -265,7 +339,10 @@ mod tests {
     use crate::card::fonts;
     use std::sync::mpsc::channel;
 
-    const SIZE: Size = Size { width: 200, height: 480 };
+    const SIZE: Size = Size {
+        width: 200,
+        height: 480,
+    };
 
     fn new(call: u64, app: &str, title: &str) -> Event {
         Event::New((":1.5".into(), call), message(app, title))
@@ -281,7 +358,12 @@ mod tests {
         let at = Moment::now().unwrap();
         let take = |notes: &mut Notes, event| notes.take(event, at, start);
         let number = |call, number| Event::Numbered((":1.5".into(), call), number);
-        for event in [new(1, "A", "One"), number(1, 7), new(2, "A", "Two"), number(2, 8)] {
+        for event in [
+            new(1, "A", "One"),
+            number(1, 7),
+            new(2, "A", "Two"),
+            number(2, 8),
+        ] {
             take(&mut notes, event);
         }
         // Those that are not known, or were from an app that is not wanted.
@@ -314,19 +396,32 @@ mod tests {
     }
 
     fn message(app: &str, title: &str) -> Message {
-        Message { app: app.into(), title: title.into(), body: "Body".into() }
+        Message {
+            app: app.into(),
+            title: title.into(),
+            body: "Body".into(),
+        }
     }
 
     #[test]
     fn load_comes_from_the_difference() {
         let mut busy = Busy::default();
-        assert_eq!(busy.read("cpu  100 0 100 700 100 0 0 0 50 0\ncpu0 1 1 1 1"), Some(0));
+        assert_eq!(
+            busy.read("cpu  100 0 100 700 100 0 0 0 50 0\ncpu0 1 1 1 1"),
+            Some(0)
+        );
         // 100 more, of which 60 idle and 15 waiting.
         assert_eq!(busy.read("cpu  115 0 110 760 115 0 0 0 99 0\n"), Some(25));
         assert_eq!(busy.read("cpu  115 0 110 760 115 0 0 0 99 0\n"), Some(0));
         assert_eq!((busy.read(""), busy.read("cpu 1 2")), (None, None));
-        assert_eq!(memory("MemTotal:  1000 kB\nMemFree: 1 kB\nMemAvailable:  250 kB\n"), Some(75));
-        assert_eq!((memory(""), memory("MemTotal: 0 kB\nMemAvailable: 0 kB")), (None, None));
+        assert_eq!(
+            memory("MemTotal:  1000 kB\nMemFree: 1 kB\nMemAvailable:  250 kB\n"),
+            Some(75)
+        );
+        assert_eq!(
+            (memory(""), memory("MemTotal: 0 kB\nMemAvailable: 0 kB")),
+            (None, None)
+        );
     }
 
     #[test]
@@ -374,15 +469,22 @@ mod tests {
         let (mut fonts, message) = (fonts(), message("Example", "Build finished"));
         let page = sample(&mut fonts, &message, SIZE).unwrap();
         let head = format!("P6 {} {} 255\n", SIZE.width, SIZE.height);
-        std::fs::write(format!("{dir}/page.ppm"), [head.as_bytes(), page.as_flattened()].concat()).unwrap();
+        std::fs::write(
+            format!("{dir}/page.ppm"),
+            [head.as_bytes(), page.as_flattened()].concat(),
+        )
+        .unwrap();
     }
 
     #[test]
     fn long_messages_stay_below_the_graphs() {
         let mut fonts = fonts();
         let at = Moment::now().unwrap();
-        let mut both = [message("A", "B"), message(&"app\n".repeat(99), &"word ".repeat(200))]
-            .map(|m| draw(&mut fonts, at, &Load::default(), Some((at, &m)), SIZE));
+        let mut both = [
+            message("A", "B"),
+            message(&"app\n".repeat(99), &"word ".repeat(200)),
+        ]
+        .map(|m| draw(&mut fonts, at, &Load::default(), Some((at, &m)), SIZE));
         assert!(both[0][..310 * 200] == both[1][..310 * 200]);
         let last = both[1].split_off(468 * 200);
         assert!(last.iter().all(|&pixel| pixel == INK), "outside the margin");

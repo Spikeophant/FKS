@@ -30,7 +30,8 @@ pub(crate) const LCD: Usb = Usb {
     like: "if68-screen",
     interface: "01",
     descriptor: &[
-        6, 255, 0, 9, 1, 161, 1, 21, 0, 38, 255, 0, 117, 8, 149, 64, 9, 2, 129, 2, 9, 3, 145, 2, 192,
+        6, 255, 0, 9, 1, 161, 1, 21, 0, 38, 255, 0, 117, 8, 149, 64, 9, 2, 129, 2, 9, 3, 145, 2,
+        192,
     ],
 };
 
@@ -68,7 +69,11 @@ impl Moment {
     }
 
     pub(crate) fn local(seconds: i64) -> Result<Self> {
-        let mut tm = Tm { parts: [0; 9], offset: 0, zone: std::ptr::null() };
+        let mut tm = Tm {
+            parts: [0; 9],
+            offset: 0,
+            zone: std::ptr::null(),
+        };
         // Both pointers are valid for the call, and Tm has the layout of glibc.
         if unsafe { localtime_r(&seconds, &mut tm) }.is_null() {
             return Err(Error::other("The local time is not known"));
@@ -107,7 +112,15 @@ impl Frame {
     }
 
     fn clock(at: Moment) -> Result<Self> {
-        let Moment { year, month, day, weekday, hour, minute, second } = at;
+        let Moment {
+            year,
+            month,
+            day,
+            weekday,
+            hour,
+            minute,
+            second,
+        } = at;
         if !(2024..=2099).contains(&year)
             || !(1..=12).contains(&month)
             || !(1..=31).contains(&day)
@@ -116,7 +129,9 @@ impl Frame {
             || minute > 59
             || second > 59
         {
-            return Err(Error::other(format!("Not a usable time: {at:?}. Is the system clock right?")));
+            return Err(Error::other(format!(
+                "Not a usable time: {at:?}. Is the system clock right?"
+            )));
         }
         let mut out = Self::new(0x17);
         out.0[5] = 56;
@@ -183,7 +198,10 @@ impl Frame {
                 Some(Err(Error::other("The screen refused this")))
             }
             _ if reply[..2] == self.0[..2] => Some(Ok(*reply)),
-            _ => Some(Err(Error::other(format!("Unexpected reply {}", hex(reply))))),
+            _ => Some(Err(Error::other(format!(
+                "Unexpected reply {}",
+                hex(reply)
+            )))),
         }
     }
 }
@@ -213,10 +231,13 @@ impl Ask {
             // Status messages, which the tool also sets apart.
             [0xd1 | 0xd2, _] => None,
             [0xaa, what] if what == self.0 => Some(Ok(*reply)),
-            [0xff, what] if what == self.0 => {
-                Some(Err(Error::other("The keyboard does not know this screen request")))
-            }
-            _ => Some(Err(Error::other(format!("Unexpected reply {}", hex(reply))))),
+            [0xff, what] if what == self.0 => Some(Err(Error::other(
+                "The keyboard does not know this screen request",
+            ))),
+            _ => Some(Err(Error::other(format!(
+                "Unexpected reply {}",
+                hex(reply)
+            )))),
         }
     }
 }
@@ -230,12 +251,21 @@ pub fn interfaces(root: &Path) -> Result<BTreeSet<String>> {
     let mut out = BTreeSet::new();
     for entry in fs::read_dir(root)? {
         let path = entry?.path();
-        let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        let name = path
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned();
         // Interfaces are named after their device, such as 3-6.3:1.0.
         let Some((device, _)) = name.split_once(':') else {
             continue;
         };
-        let get = |path: &Path| fs::read_to_string(path).unwrap_or_default().trim().to_string();
+        let get = |path: &Path| {
+            fs::read_to_string(path)
+                .unwrap_or_default()
+                .trim()
+                .to_string()
+        };
         let usb = |key: &str| get(&root.join(device).join(key));
         let mut line = format!(
             "{}:{} \"{}\" interface {} class {}",
@@ -258,12 +288,18 @@ pub fn interfaces(root: &Path) -> Result<BTreeSet<String>> {
 
 /// Usage page 00ff and usage 1, which the web tool looks for.
 fn like_screen(line: &str) -> bool {
-    ["descriptor 06ff000901", "descriptor 05ff0901"].iter().any(|start| line.contains(start))
+    ["descriptor 06ff000901", "descriptor 05ff0901"]
+        .iter()
+        .any(|start| line.contains(start))
 }
 
 fn show(out: &mut impl Out, title: &str, lines: &BTreeSet<String>) {
     for line in lines {
-        let mark = if like_screen(line) { "  <- looks like the screen" } else { "" };
+        let mark = if like_screen(line) {
+            "  <- looks like the screen"
+        } else {
+            ""
+        };
         let _ = writeln!(out, "{title:<10} {line}{mark}");
     }
 }
@@ -308,11 +344,21 @@ pub fn open<P: Port>(
     let old = via::read(&mut dev, board)?;
     if is_open(&mut dev, out)? {
         let _ = writeln!(out, "It is open already. Nothing was sent to open it.");
-        show(out, "Found", &before.into_iter().filter(|line| like_screen(line)).collect());
+        show(
+            out,
+            "Found",
+            &before
+                .into_iter()
+                .filter(|line| like_screen(line))
+                .collect(),
+        );
         return Ok(());
     }
     save(&record(board, &old))?;
-    let _ = writeln!(out, "Opening the screen. The keyboard may drop out for a moment.");
+    let _ = writeln!(
+        out,
+        "Opening the screen. The keyboard may drop out for a moment."
+    );
     let mut now = before.clone();
     let mut sending = true;
     for _ in 0..TRIES {
@@ -337,10 +383,15 @@ pub fn open<P: Port>(
     let new: BTreeSet<_> = now.difference(&before).cloned().collect();
     show(out, "New", &new);
     show(out, "Gone", &before.difference(&now).cloned().collect());
-    let (mut dev, state) = read_again(&mut connect, board, &pause)
-        .map_err(|e| Error::other(format!("The keyboard cannot be read any more: {e}. Plug it in again")))?;
+    let (mut dev, state) = read_again(&mut connect, board, &pause).map_err(|e| {
+        Error::other(format!(
+            "The keyboard cannot be read any more: {e}. Plug it in again"
+        ))
+    })?;
     if let Some(what) = differs(&state, &old) {
-        return Err(Error::other(format!("Opening the screen changed {what}. Restore the saved settings")));
+        return Err(Error::other(format!(
+            "Opening the screen changed {what}. Restore the saved settings"
+        )));
     }
     let _ = writeln!(out, "Verified   keys, knob and lighting are as before");
     if let Err(e) = is_open(&mut dev, out) {
@@ -388,7 +439,8 @@ fn visit<P: Port, L: Panel, T, O: Out>(
 ) -> Result<T> {
     let mut dev = connect()?;
     let old = via::read(&mut dev, board)?;
-    let result = reach(&mut dev, &mut panel, pause, out).and_then(|mut panel| work(&mut panel, out));
+    let result =
+        reach(&mut dev, &mut panel, pause, out).and_then(|mut panel| work(&mut panel, out));
     // Without letting go, so that no other program changes something in between.
     let state = match via::read(&mut dev, board) {
         Ok(state) => state,
@@ -399,7 +451,9 @@ fn visit<P: Port, L: Panel, T, O: Out>(
     };
     if let Some(what) = differs(&state, &old) {
         save(&record(board, &old))?;
-        return Err(Error::other(format!("This changed {what}. Restore the saved settings")));
+        return Err(Error::other(format!(
+            "This changed {what}. Restore the saved settings"
+        )));
     }
     let done = result?;
     let _ = writeln!(out, "Verified   keys, knob and lighting are as before");
@@ -407,7 +461,9 @@ fn visit<P: Port, L: Panel, T, O: Out>(
 }
 
 fn send(panel: &mut impl Panel, name: &str, frame: &Frame) -> Result<Page> {
-    panel.send(frame).map_err(|e| Error::other(format!("{name}: {e}")))
+    panel
+        .send(frame)
+        .map_err(|e| Error::other(format!("{name}: {e}")))
 }
 
 fn set_clock(panel: &mut impl Panel, now: &impl Fn() -> Result<Moment>) -> Result<()> {
@@ -429,8 +485,13 @@ pub fn clock<P: Port, L: Panel>(
     out: &mut impl Out,
 ) -> Result<()> {
     Frame::clock(now()?)?;
-    visit(connect, panel, board, save, &pause, out, |panel, _| set_clock(panel, &now))?;
-    let _ = writeln!(out, "Sent. The clock cannot be read back, so check it on the screen.");
+    visit(connect, panel, board, save, &pause, out, |panel, _| {
+        set_clock(panel, &now)
+    })?;
+    let _ = writeln!(
+        out,
+        "Sent. The clock cannot be read back, so check it on the screen."
+    );
     Ok(())
 }
 
@@ -448,10 +509,16 @@ const CHUNK: usize = 56;
 impl Size {
     fn parse(reply: &Page) -> Result<Self> {
         let at = |i: usize| u16::from_le_bytes([reply[i], reply[i + 1]]);
-        let size = Self { width: at(20), height: at(22) };
+        let size = Self {
+            width: at(20),
+            height: at(22),
+        };
         let sides = [size.width, size.height];
         if sides.iter().any(|side| !(32..=480).contains(side)) || size.blocks() > 4 {
-            return Err(Error::other(format!("Unexpected screen size in {}", hex(reply))));
+            return Err(Error::other(format!(
+                "Unexpected screen size in {}",
+                hex(reply)
+            )));
         }
         Ok(size)
     }
@@ -489,11 +556,14 @@ pub fn corners(size: Size) -> Vec<Rgb> {
         // purple-main of CyberPastel.
         _ => [0x78, 0x50, 0xdc],
     };
-    (0..height).flat_map(|y| (0..width).map(move |x| color(x, y))).collect()
+    (0..height)
+        .flat_map(|y| (0..width).map(move |x| color(x, y)))
+        .collect()
 }
 
 fn read_size(panel: &mut impl Panel) -> Result<Size> {
-    let reply = send(panel, "Begin", &Frame::begin()).and_then(|_| send(panel, "Size", &Frame::size()));
+    let reply =
+        send(panel, "Begin", &Frame::begin()).and_then(|_| send(panel, "Size", &Frame::size()));
     let end = send(panel, "End", &Frame::end());
     let size = Size::parse(&reply?);
     end.and(size)
@@ -517,16 +587,25 @@ fn upload(
         send(panel, "Erase", &Frame::erase(blocks))?;
         pause(Duration::from_millis(500) * blocks.into());
         // Erased flash is all ones, which is white, so white need not be sent.
-        let inked = data.chunks(CHUNK).enumerate().filter(|(_, chunk)| chunk.iter().any(|&b| b != 0xff));
+        let inked = data
+            .chunks(CHUNK)
+            .enumerate()
+            .filter(|(_, chunk)| chunk.iter().any(|&b| b != 0xff));
         let mut sent = 0;
         for (n, chunk) in inked {
             let frame = Frame::data(n * CHUNK, chunk);
             if send(panel, "Picture", &frame)? != *frame.bytes() {
-                return Err(Error::other("The screen repeated a part of the picture wrongly"));
+                return Err(Error::other(
+                    "The screen repeated a part of the picture wrongly",
+                ));
             }
             sent += 1;
         }
-        let _ = writeln!(out, "Picture    {sent} of {} parts sent, the rest is white", data.len().div_ceil(CHUNK));
+        let _ = writeln!(
+            out,
+            "Picture    {sent} of {} parts sent, the rest is white",
+            data.len().div_ceil(CHUNK)
+        );
         Ok(())
     };
     let filled = fill();
@@ -559,7 +638,11 @@ pub fn picture<P: Port, L: Panel>(
         }
         let color = |x, y| pixels[usize::from(y) * usize::from(size.width) + usize::from(x)];
         upload(panel, size, &encode(size, color), &now, &pause, out)?;
-        let _ = writeln!(out, "Uploaded   in {:.1} seconds", start.elapsed().as_secs_f32());
+        let _ = writeln!(
+            out,
+            "Uploaded   in {:.1} seconds",
+            start.elapsed().as_secs_f32()
+        );
         Ok(())
     })
 }
@@ -573,7 +656,16 @@ pub fn show_picture(paint: impl FnOnce(Size) -> Vec<Rgb>, out: &mut impl Out) ->
         Ok(())
     };
     let connect = || via::Device::open(&IF68);
-    picture(connect, via::Lcd::open, &IF68, paint, Moment::now, keep, std::thread::sleep, out)
+    picture(
+        connect,
+        via::Lcd::open,
+        &IF68,
+        paint,
+        Moment::now,
+        keep,
+        std::thread::sleep,
+        out,
+    )
 }
 
 #[cfg(test)]
@@ -663,15 +755,25 @@ mod tests {
 
     #[test]
     fn stops_asking_once_the_screen_is_there() {
-        let board = Board1 { opens_after: Some(3), away: Cell::new(4), ..Board1::default() };
+        let board = Board1 {
+            opens_after: Some(3),
+            away: Cell::new(4),
+            ..Board1::default()
+        };
         let (result, out, saved) = run(&board);
         result.unwrap();
-        assert!(saved && out.contains(&format!("New        {SCREEN}  <- looks like the screen")), "{out}");
+        assert!(
+            saved && out.contains(&format!("New        {SCREEN}  <- looks like the screen")),
+            "{out}"
+        );
         assert_eq!(*board.sent.borrow(), [0xe2, 0xe0, 0xe0, 0xe0, 0xe2]);
         // A second run only asks.
         let (result, out, saved) = run(&board);
         result.unwrap();
-        assert!(!saved && out.contains("open already") && out.contains("Found"), "{out}");
+        assert!(
+            !saved && out.contains("open already") && out.contains("Found"),
+            "{out}"
+        );
         assert_eq!(board.sent.borrow().len(), 6);
     }
 
@@ -679,20 +781,34 @@ mod tests {
     fn gives_up_and_says_so() {
         let board = Board1::default();
         assert_eq!(run(&board).0.unwrap_err(), "No new USB device appeared");
-        assert_eq!(board.sent.borrow().iter().filter(|&&b| b == 0xe0).count(), TRIES);
+        assert_eq!(
+            board.sent.borrow().iter().filter(|&&b| b == 0xe0).count(),
+            TRIES
+        );
         // A refusal is not repeated.
-        let board = Board1 { refuses: true, ..Board1::default() };
+        let board = Board1 {
+            refuses: true,
+            ..Board1::default()
+        };
         let (result, out, _) = run(&board);
         assert!(result.is_err() && out.contains("does not know"), "{out}");
         assert_eq!(*board.sent.borrow(), [0xe2, 0xe0, 0xe2]);
         // Never comes back.
-        let board = Board1 { opens_after: Some(1), away: Cell::new(99), ..Board1::default() };
+        let board = Board1 {
+            opens_after: Some(1),
+            away: Cell::new(99),
+            ..Board1::default()
+        };
         assert!(run(&board).0.unwrap_err().contains("Plug it in again"));
     }
 
     #[test]
     fn a_changed_setting_is_reported() {
-        let board = Board1 { opens_after: Some(1), spill: true, ..Board1::default() };
+        let board = Board1 {
+            opens_after: Some(1),
+            spill: true,
+            ..Board1::default()
+        };
         assert!(run(&board).0.unwrap_err().contains("changed the lighting"));
     }
 
@@ -705,8 +821,15 @@ mod tests {
         assert_eq!(*board.sent.borrow(), [0xe2]);
     }
 
-    const TIME: Moment =
-        Moment { year: 2026, month: 12, day: 24, weekday: 4, hour: 19, minute: 5, second: 38 };
+    const TIME: Moment = Moment {
+        year: 2026,
+        month: 12,
+        day: 24,
+        weekday: 4,
+        hour: 19,
+        minute: 5,
+        second: 38,
+    };
 
     /// The commands it got, and one it does not answer.
     struct FakePanel<'a>(&'a RefCell<Vec<Page>>, Option<u8>);
@@ -726,29 +849,57 @@ mod tests {
         }
     }
 
-    const SIZE: Size = Size { width: 200, height: 480 };
+    const SIZE: Size = Size {
+        width: 200,
+        height: 480,
+    };
 
     fn try_picture(fails: Option<u8>) -> (std::result::Result<(), String>, Vec<Page>, String) {
         try_paint(corners, fails)
     }
 
-    fn try_paint(paint: fn(Size) -> Vec<Rgb>, fails: Option<u8>) -> (std::result::Result<(), String>, Vec<Page>, String) {
-        let board = Board1 { open: Cell::new(true), ..Board1::default() };
+    fn try_paint(
+        paint: fn(Size) -> Vec<Rgb>,
+        fails: Option<u8>,
+    ) -> (std::result::Result<(), String>, Vec<Page>, String) {
+        let board = Board1 {
+            open: Cell::new(true),
+            ..Board1::default()
+        };
         let (got, mut out) = (RefCell::new(vec![]), vec![]);
         let panel = || Ok(Some(FakePanel(&got, fails)));
         let keep = |_: &Value| panic!("nothing to save");
-        let result = picture(|| Ok(Handle(&board)), panel, &IF68, paint, || Ok(TIME), keep, |_| (), &mut out);
-        (result.map_err(|e| e.to_string()), got.into_inner(), String::from_utf8(out).unwrap())
+        let result = picture(
+            || Ok(Handle(&board)),
+            panel,
+            &IF68,
+            paint,
+            || Ok(TIME),
+            keep,
+            |_| (),
+            &mut out,
+        );
+        (
+            result.map_err(|e| e.to_string()),
+            got.into_inner(),
+            String::from_utf8(out).unwrap(),
+        )
     }
 
     #[test]
     fn a_picture_arrives_whole_and_in_the_order_of_the_web_tool() {
         let (result, sent, out) = try_picture(None);
         result.unwrap();
-        assert!(out.contains("200 by 480") && out.contains("of 3429 parts"), "{out}");
+        assert!(
+            out.contains("200 by 480") && out.contains("of 3429 parts"),
+            "{out}"
+        );
         let mut commands: Vec<u8> = sent.iter().map(|page| page[1]).collect();
         commands.dedup();
-        assert_eq!(commands, [0x10, 0x12, 0x11, 0x1b, 0x1d, 0x1e, 0x1a, 0x10, 0x17, 0x11]);
+        assert_eq!(
+            commands,
+            [0x10, 0x12, 0x11, 0x1b, 0x1d, 0x1e, 0x1a, 0x10, 0x17, 0x11]
+        );
         let erase = sent.iter().find(|page| page[1] == 0x1d).unwrap();
         assert_eq!(erase[..10], [0xaa, 0x1d, 0, 0, 0, 1, 0, 0, 3, 0]);
         let mut flash = vec![0xff; 3 * BLOCK];
@@ -756,7 +907,10 @@ mod tests {
             let at = usize::from(page[2]) | usize::from(page[3]) << 8 | usize::from(page[4]) << 16;
             let len = usize::from(page[5]);
             assert!(len <= 56 && page[6..8] == [0, 0]);
-            assert!(flash[at..at + len].iter().all(|&b| b == 0xff), "written twice");
+            assert!(
+                flash[at..at + len].iter().all(|&b| b == 0xff),
+                "written twice"
+            );
             flash[at..at + len].copy_from_slice(&page[8..8 + len]);
         }
         let end = 4 + 200 * 480 * 2;
@@ -764,7 +918,10 @@ mod tests {
         let pixel = |x: usize, y: usize| &flash[4 + (y * 200 + x) * 2..][..2];
         assert_eq!([pixel(0, 0), pixel(199, 0)], [[0xf8, 0], [0x07, 0xe0]]);
         assert_eq!([pixel(0, 479), pixel(199, 479)], [[0, 0x1f], [0xff, 0xff]]);
-        assert_eq!((flash[..4].to_vec(), pixel(100, 240)), (vec![0; 4], &[0x7a, 0x9b][..]));
+        assert_eq!(
+            (flash[..4].to_vec(), pixel(100, 240)),
+            (vec![0; 4], &[0x7a, 0x9b][..])
+        );
         // Every pixel, also those that were left out because they are white.
         let colors = corners(SIZE);
         let expected = encode(SIZE, |x, y| colors[usize::from(y) * 200 + usize::from(x)]);
@@ -780,7 +937,10 @@ mod tests {
         assert_eq!(sent.iter().filter(|page| page[1] == 0x1e).count(), 1);
         let (result, sent, _) = try_paint(|_| vec![[0; 3]; 7], None);
         assert!(result.unwrap_err().contains("does not fit"));
-        assert!(sent.iter().all(|page| page[1] != 0x1d), "nothing was erased");
+        assert!(
+            sent.iter().all(|page| page[1] != 0x1d),
+            "nothing was erased"
+        );
     }
 
     #[test]
@@ -788,7 +948,10 @@ mod tests {
         let commands = |sent: &[Page]| sent.iter().map(|page| page[1]).collect::<Vec<_>>();
         let (result, sent, _) = try_picture(Some(0x1d));
         assert!(result.unwrap_err().contains("Erase"));
-        assert_eq!(commands(&sent), [0x10, 0x12, 0x11, 0x1b, 0x1d, 0x1a, 0x10, 0x17, 0x11, 0x11]);
+        assert_eq!(
+            commands(&sent),
+            [0x10, 0x12, 0x11, 0x1b, 0x1d, 0x1a, 0x10, 0x17, 0x11, 0x11]
+        );
         let (result, sent, _) = try_picture(Some(0x1e));
         assert!(result.unwrap_err().contains("Picture"));
         assert_eq!(sent.iter().filter(|page| page[1] == 0x1e).count(), 1);
@@ -807,7 +970,11 @@ mod tests {
         }
     }
 
-    fn try_clock(board: &Board1, fails: Option<u8>, denied: usize) -> (std::result::Result<(), String>, Vec<u8>, bool) {
+    fn try_clock(
+        board: &Board1,
+        fails: Option<u8>,
+        denied: usize,
+    ) -> (std::result::Result<(), String>, Vec<u8>, bool) {
         let (got, denied, mut saved) = (RefCell::new(vec![]), Cell::new(denied), false);
         let panel = || {
             if board.open.get() && denied.get() > 0 {
@@ -820,7 +987,15 @@ mod tests {
             saved = true;
             Ok(())
         };
-        let result = clock(|| Ok(Handle(board)), panel, &IF68, || Ok(TIME), keep, |_| (), &mut vec![]);
+        let result = clock(
+            || Ok(Handle(board)),
+            panel,
+            &IF68,
+            || Ok(TIME),
+            keep,
+            |_| (),
+            &mut vec![],
+        );
         let commands = got.borrow().iter().map(|page| page[1]).collect();
         (result.map_err(|e| e.to_string()), commands, saved)
     }
@@ -854,7 +1029,15 @@ mod tests {
                 .output()
                 .unwrap();
             let at = Moment::local(seconds).unwrap();
-            let Moment { year, month, day, weekday, hour, minute, second } = at;
+            let Moment {
+                year,
+                month,
+                day,
+                weekday,
+                hour,
+                minute,
+                second,
+            } = at;
             let ours = format!("{year} {month} {day} {weekday} {hour} {minute} {second}");
             assert_eq!(String::from_utf8(date.stdout).unwrap().trim(), ours);
         }
@@ -862,9 +1045,15 @@ mod tests {
 
     #[test]
     fn the_clock_opens_the_screen_first() {
-        let board = Board1 { opens_after: Some(2), ..Board1::default() };
+        let board = Board1 {
+            opens_after: Some(2),
+            ..Board1::default()
+        };
         // Access takes a moment, during which it is not opened again.
-        assert_eq!(try_clock(&board, None, 3), (Ok(()), vec![0x10, 0x17, 0x11], false));
+        assert_eq!(
+            try_clock(&board, None, 3),
+            (Ok(()), vec![0x10, 0x17, 0x11], false)
+        );
         assert_eq!(*board.sent.borrow(), [0xe2, 0xe0, 0xe0]);
         // Now it is open.
         assert_eq!(try_clock(&board, None, 0).1, [0x10, 0x17, 0x11]);
@@ -873,15 +1062,35 @@ mod tests {
 
     #[test]
     fn a_failed_clock_still_ends_and_reports() {
-        let open = || Board1 { open: Cell::new(true), ..Board1::default() };
+        let open = || Board1 {
+            open: Cell::new(true),
+            ..Board1::default()
+        };
         let (result, commands, _) = try_clock(&open(), Some(0x17), 0);
         assert!(result.unwrap_err().contains("Clock: no answer") && commands == [0x10, 0x17, 0x11]);
         let (result, commands, _) = try_clock(&open(), Some(0x10), 0);
         assert!(result.unwrap_err().contains("Begin") && commands == [0x10, 0x11]);
-        assert!(try_clock(&open(), Some(0x11), 0).0.unwrap_err().contains("End"));
-        assert_eq!(try_clock(&open(), None, 99), (Err("Cannot open".into()), vec![], false));
-        assert!(try_clock(&Board1::default(), None, 0).0.unwrap_err().contains("did not appear"));
-        let board = Board1 { opens_after: Some(1), spill: true, ..Board1::default() };
+        assert!(
+            try_clock(&open(), Some(0x11), 0)
+                .0
+                .unwrap_err()
+                .contains("End")
+        );
+        assert_eq!(
+            try_clock(&open(), None, 99),
+            (Err("Cannot open".into()), vec![], false)
+        );
+        assert!(
+            try_clock(&Board1::default(), None, 0)
+                .0
+                .unwrap_err()
+                .contains("did not appear")
+        );
+        let board = Board1 {
+            opens_after: Some(1),
+            spill: true,
+            ..Board1::default()
+        };
         let (result, _, saved) = try_clock(&board, None, 0);
         assert!(saved && result.unwrap_err().contains("changed the lighting"));
     }
@@ -890,7 +1099,14 @@ mod tests {
     fn odd_replies_are_shown() {
         let mut reply = Ask::MODE.request();
         assert!(Ask::MODE.answer(&reply).unwrap().is_ok());
-        assert!(Ask::OPEN.answer(&reply).unwrap().unwrap_err().to_string().contains("aae2"));
+        assert!(
+            Ask::OPEN
+                .answer(&reply)
+                .unwrap()
+                .unwrap_err()
+                .to_string()
+                .contains("aae2")
+        );
         reply[0] = 0xd1;
         assert!(Ask::MODE.answer(&reply).is_none());
     }
@@ -901,7 +1117,11 @@ mod tests {
         let hid = root.join("3-1:1.0/0003:1234:062E.0001");
         fs::create_dir_all(&hid).unwrap();
         fs::create_dir_all(root.join("3-1")).unwrap();
-        for (file, text) in [("idVendor", "1234\n"), ("idProduct", "062e\n"), ("product", "Screen\n")] {
+        for (file, text) in [
+            ("idVendor", "1234\n"),
+            ("idProduct", "062e\n"),
+            ("product", "Screen\n"),
+        ] {
             fs::write(root.join("3-1").join(file), text).unwrap();
         }
         fs::write(root.join("3-1:1.0/bInterfaceNumber"), "00\n").unwrap();

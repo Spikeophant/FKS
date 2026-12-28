@@ -56,8 +56,18 @@ impl Live {
                 Heard::Trouble(why) => Report::Deaf(why),
             });
         });
-        let slots = [(); 3].map(|()| Slot { job: None, id: 0, stop: Arc::default(), thread: None });
-        Self { hub, slots, say, run }
+        let slots = [(); 3].map(|()| Slot {
+            job: None,
+            id: 0,
+            stop: Arc::default(),
+            thread: None,
+        });
+        Self {
+            hub,
+            slots,
+            say,
+            run,
+        }
     }
 
     /// Does not wait. What already runs as wished goes on.
@@ -77,7 +87,9 @@ impl Live {
                     let thread = move || {
                         // Two at once would fight over the keyboard.
                         before.map(JoinHandle::join);
-                        supervise(run, job, events, &stop, &|status| say(Report::Status(kind, status)));
+                        supervise(run, job, events, &stop, &|status| {
+                            say(Report::Status(kind, status))
+                        });
                     };
                     slot.thread = Some(std::thread::spawn(thread));
                 }
@@ -92,7 +104,12 @@ impl Live {
 
     /// Shows a made-up message, if that one runs.
     pub fn example(&self, kind: Kind) {
-        let slot = self.slots.iter().zip(Kind::ALL).find(|(_, at)| *at == kind).map(|(slot, _)| slot);
+        let slot = self
+            .slots
+            .iter()
+            .zip(Kind::ALL)
+            .find(|(_, at)| *at == kind)
+            .map(|(slot, _)| slot);
         if let Some(slot) = slot.filter(|slot| slot.job.is_some()) {
             self.hub.example(slot.id);
         }
@@ -132,7 +149,9 @@ fn supervise(run: Runner, job: Job, events: Receiver<Event>, stop: &AtomicBool, 
         let ended = catch_unwind(AssertUnwindSafe(|| run(job, events, stop, &news)));
         if !stop.load(Ordering::Relaxed) {
             if ended.is_err() {
-                news(Status::Trouble("This stopped because of a bug. Turn it off and on again".into()));
+                news(Status::Trouble(
+                    "This stopped because of a bug. Turn it off and on again".into(),
+                ));
             }
             // It said why, or just did.
             return;
@@ -169,7 +188,10 @@ mod tests {
     }
 
     fn wish(job: Option<Job>) -> Wish {
-        Wish { jobs: [job.map(|job| (job, Apps::default())), None, None], browse: false }
+        Wish {
+            jobs: [job.map(|job| (job, Apps::default())), None, None],
+            browse: false,
+        }
     }
 
     #[test]
@@ -195,12 +217,19 @@ mod tests {
         assert_eq!([next(), next()], [Status::Stopping, Status::Off]);
         let theme = serde_json::from_str(include_str!("../../themes/cyberpastel.json")).unwrap();
         let theme = Box::new(gk68::theme::Theme::parse(&theme).unwrap());
-        live.apply(wish(Some(Job::Lights { theme, keys: None, music: false })));
+        live.apply(wish(Some(Job::Lights {
+            theme,
+            keys: None,
+            music: false,
+        })));
         assert_eq!(next(), Status::Stopping);
         assert_eq!([next(), next()], [Status::Starting, Status::On]);
         assert!(matches!(next(), Status::Trouble(e) if e.contains("bug")));
         live.apply(wish(Some(Job::Page)));
-        assert_eq!([next(), next(), next()], [Status::Stopping, Status::Starting, Status::On]);
+        assert_eq!(
+            [next(), next(), next()],
+            [Status::Stopping, Status::Starting, Status::On]
+        );
         live.finish();
         assert_eq!((next(), RUNNING.load(Ordering::SeqCst)), (Status::Off, 0));
     }

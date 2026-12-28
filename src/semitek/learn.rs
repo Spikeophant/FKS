@@ -22,7 +22,10 @@ fn changed(old: &[u32; KEYS], new: &[u32; KEYS]) -> Option<usize> {
 
 pub fn learn(dev: &mut impl Port, pause: impl Fn(Duration), out: &mut impl Out) -> Result<()> {
     with_lights(dev, pause, out, |lights, out| {
-        writeln!(out, "Press the key that is cyan, one after the other. A dim one is done")?;
+        writeln!(
+            out,
+            "Press the key that is cyan, one after the other. A dim one is done"
+        )?;
         let mut picture = DARK;
         let mut found: Vec<usize> = vec![];
         let mut missed = 0;
@@ -99,7 +102,9 @@ mod tests {
                     page[14..16].copy_from_slice(&sum);
                 }
                 Read::Counts { part } => {
-                    if part == 0 && let Some(at) = self.lights.iter().position(|c| *c == CYAN) {
+                    if part == 0
+                        && let Some(at) = self.lights.iter().position(|c| *c == CYAN)
+                    {
                         // Numbers run backwards here, to tell them from lights.
                         let order = keys().position(|(light, _)| light == at).unwrap();
                         if !self.ignores.contains(&order) {
@@ -107,7 +112,10 @@ mod tests {
                         }
                     }
                     let first = usize::from(part) * 14;
-                    for (four, count) in page[8..].chunks_exact_mut(4).zip(self.counts.iter().skip(first)) {
+                    for (four, count) in page[8..]
+                        .chunks_exact_mut(4)
+                        .zip(self.counts.iter().skip(first))
+                    {
                         four.copy_from_slice(&count.to_le_bytes());
                     }
                 }
@@ -121,7 +129,11 @@ mod tests {
             self.sent.push(what);
             if let Write::Light { part, colors } = what {
                 let first = usize::from(part) * 14;
-                self.lights.iter_mut().skip(first).zip(colors).for_each(|(light, color)| *light = color);
+                self.lights
+                    .iter_mut()
+                    .skip(first)
+                    .zip(colors)
+                    .for_each(|(light, color)| *light = color);
             }
             let mut page = what.request()?;
             if page[0] == 0x1a {
@@ -136,7 +148,12 @@ mod tests {
     }
 
     fn play(ignores: std::ops::Range<usize>) -> (Result<()>, String) {
-        let mut dev = Player { lights: DARK, counts: [7; KEYS], ignores, sent: vec![] };
+        let mut dev = Player {
+            lights: DARK,
+            counts: [7; KEYS],
+            ignores,
+            sent: vec![],
+        };
         let mut out = vec![];
         let result = learn(&mut dev, |_| (), &mut out);
         assert_eq!(dev.sent.last(), Some(&Write::Base));
@@ -147,7 +164,10 @@ mod tests {
     fn learns_every_key() {
         let (result, out) = play(0..0);
         result.unwrap();
-        assert!(out.contains("light   0  key 127  Esc") && out.contains("light 102  key  64  Right"), "{out}");
+        assert!(
+            out.contains("light   0  key 127  Esc") && out.contains("light 102  key  64  Right"),
+            "{out}"
+        );
         assert!(out.contains("Found 64 of 64"));
         // A key that is not pressed is passed over, but not for ever.
         let (result, out) = play(5..7);

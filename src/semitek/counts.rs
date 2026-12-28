@@ -63,11 +63,18 @@ mod tests {
 
     #[test]
     fn all_keys_are_read() {
-        let bytes: Vec<u8> = (0..KEYS as u32).flat_map(|n| (n * 1000).to_le_bytes()).collect();
+        let bytes: Vec<u8> = (0..KEYS as u32)
+            .flat_map(|n| (n * 1000).to_le_bytes())
+            .collect();
         let counts = read(&mut Fake(bytes.clone(), false)).unwrap();
         assert!((0..KEYS).all(|n| counts[n] == n as u32 * 1000));
         // The firmware answers without offset and size if it does not like them.
-        assert!(read(&mut Fake(bytes, true)).unwrap_err().to_string().contains("refused"));
+        assert!(
+            read(&mut Fake(bytes, true))
+                .unwrap_err()
+                .to_string()
+                .contains("refused")
+        );
         assert_eq!((span(0), span(9), PARTS), ((0, 56), (504, 8), 10));
     }
 }

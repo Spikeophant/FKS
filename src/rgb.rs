@@ -156,7 +156,11 @@ pub fn for_leds(screen: [u8; 3]) -> [u8; 3] {
 
 /// The vendor UI never sends pure white.
 fn vendor_white(rgb: [u8; 3]) -> [u8; 3] {
-    if rgb == [255; 3] { [250, 255, 250] } else { rgb }
+    if rgb == [255; 3] {
+        [250, 255, 250]
+    } else {
+        rgb
+    }
 }
 
 pub fn parse(args: &[String]) -> Result<Changes> {
@@ -243,7 +247,8 @@ pub fn apply(now: [u8; 7], was: &'static Mode, c: &Changes) -> Result<[u8; 7]> {
     reject(c.color.is_some() && !mode.color, "a color")?;
     reject(c.dazzle && !mode.color, "--dazzle")?;
     reject(
-        c.option.is_some_and(|n| n >= mode.options || mode.options == 1),
+        c.option
+            .is_some_and(|n| n >= mode.options || mode.options == 1),
         "that --option",
     )?;
 
@@ -409,7 +414,11 @@ mod tests {
             let mut ids: Vec<_> = steps.iter().map(|(v, _)| v[0]).collect();
             assert_eq!(ids.last(), Some(&id));
             if !by_id(id).color {
-                assert_eq!(steps.last().unwrap().0, start, "picture and neon come back as they were");
+                assert_eq!(
+                    steps.last().unwrap().0,
+                    start,
+                    "picture and neon come back as they were"
+                );
                 ids.pop();
             }
             ids.sort();
@@ -426,10 +435,20 @@ mod tests {
         let steps = Paint::Dazzle.steps(NOW, by_id(6)).unwrap();
         assert!(steps.iter().all(|(v, _)| v[3] & 15 == DAZZLE));
         // The effect on display keeps its variant.
-        let steps = Paint::Dazzle.steps([4, 2, 4, 0x27, 1, 2, 3], by_id(4)).unwrap();
+        let steps = Paint::Dazzle
+            .steps([4, 2, 4, 0x27, 1, 2, 3], by_id(4))
+            .unwrap();
         assert_eq!(steps.last().unwrap().0[3], 0x28);
-        assert!(Paint::Dazzle.steps([0, 4, 0, 7, 0, 0, 0], by_id(0)).is_err());
-        assert!(Paint::Dazzle.steps([6, 2, 0, 7, 0, 0, 0], by_id(6)).is_err());
+        assert!(
+            Paint::Dazzle
+                .steps([0, 4, 0, 7, 0, 0, 0], by_id(0))
+                .is_err()
+        );
+        assert!(
+            Paint::Dazzle
+                .steps([6, 2, 0, 7, 0, 0, 0], by_id(6))
+                .is_err()
+        );
         assert!(Paint::parse("CyberPastel ").is_err());
     }
 
@@ -506,7 +525,11 @@ mod tests {
             let args: Vec<String> = line.split_whitespace().map(String::from).collect();
             parse(&args).unwrap().color_note()
         };
-        assert!(note("--color 7850DC").unwrap().contains("#7850dc sent as #431dff"));
+        assert!(
+            note("--color 7850DC")
+                .unwrap()
+                .contains("#7850dc sent as #431dff")
+        );
         assert!(note("--raw-color 7850DC").is_none());
     }
 

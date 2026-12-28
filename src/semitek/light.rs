@@ -43,7 +43,10 @@ pub enum Write {
     /// Turns live lighting on, on the driver layer.
     Live,
     /// One part of a picture.
-    Light { part: u8, colors: [[u8; 3]; PART] },
+    Light {
+        part: u8,
+        colors: [[u8; 3]; PART],
+    },
     /// Ends the picture.
     Show,
     /// Changes to layer 3.
@@ -86,12 +89,18 @@ impl Write {
             Write::StoreLighting(_) => [0x27, LAYER3],
             Write::EraseKeys(_) => [0x21, LAYER3],
             Write::Hold(_) => [0x15, 2],
-            Write::LiveKeys(KeyBlock { map: Map::Plain, .. }) => [0x16, 1],
+            Write::LiveKeys(KeyBlock {
+                map: Map::Plain, ..
+            }) => [0x16, 1],
             Write::LiveKeys(KeyBlock { map: Map::Fn, .. }) => [0x16, 2],
             Write::LiveKeys(_) => return Err(Error::other("The driver layer holds no macros")),
-            Write::StoreKeys(KeyBlock { map: Map::Plain, .. }) => [0x22, LAYER3],
+            Write::StoreKeys(KeyBlock {
+                map: Map::Plain, ..
+            }) => [0x22, LAYER3],
             Write::StoreKeys(KeyBlock { map: Map::Fn, .. }) => [0x31, LAYER3],
-            Write::StoreKeys(KeyBlock { map: Map::Macros, .. }) => [0x25, LAYER3],
+            Write::StoreKeys(KeyBlock {
+                map: Map::Macros, ..
+            }) => [0x25, LAYER3],
         };
         page[..2].copy_from_slice(&head);
         if self == Write::Live {
@@ -151,7 +160,12 @@ impl Write {
     pub(super) fn patience(self) -> Duration {
         Duration::from_millis(match self {
             Write::EraseLighting | Write::EraseKeys(_) => 5000,
-            Write::Base | Write::Driver | Write::Layer3 | Write::Ping | Write::StoreLighting(_) | Write::StoreKeys(_) => 1000,
+            Write::Base
+            | Write::Driver
+            | Write::Layer3
+            | Write::Ping
+            | Write::StoreLighting(_)
+            | Write::StoreKeys(_) => 1000,
             Write::Live | Write::LiveKeys(_) | Write::Hold(_) => 250,
             Write::Light { .. } | Write::Show => 120,
         })
@@ -161,7 +175,9 @@ impl Write {
     /// skipped and never shown, since they can tell what is typed.
     pub(super) fn answer(self, page: &Page) -> Result<Option<Page>> {
         if page[6..8] != packet_crc(page) {
-            return Err(Error::other(format!("{self:?}: answer with a wrong checksum")));
+            return Err(Error::other(format!(
+                "{self:?}: answer with a wrong checksum"
+            )));
         }
         let want = self.request()?;
         // The keyboard also reports changes of the layer (0b) and keys (15) by itself,
@@ -231,7 +247,10 @@ impl<P: Port> Lights<'_, P> {
         for part in 0..PARTS {
             let colors = part_of(picture, part);
             if old.as_ref().is_none_or(|old| part_of(old, part) != colors) {
-                self.paint(Write::Light { part: part as u8, colors })?;
+                self.paint(Write::Light {
+                    part: part as u8,
+                    colors,
+                })?;
                 changed = true;
             }
         }
@@ -307,7 +326,10 @@ impl<P: Port> Lights<'_, P> {
 
 fn accepted(page: Page) -> Result<()> {
     if page[2] != 1 {
-        return Err(Error::other(format!("The keyboard refused a picture: {}", hex(&page[..8]))));
+        return Err(Error::other(format!(
+            "The keyboard refused a picture: {}",
+            hex(&page[..8])
+        )));
     }
     Ok(())
 }
@@ -323,10 +345,19 @@ pub fn with_lights<P: Port, O: Out>(
     writeln!(out, "Hands off the keyboard for 3 seconds")?;
     // A key that is down during the switch could stay down, also the Enter that started this.
     pause(Duration::from_secs(3));
-    let mut lights = Lights { dev, pause: &pause, shown: None, pinged: Instant::now(), missed: 0 };
+    let mut lights = Lights {
+        dev,
+        pause: &pause,
+        shown: None,
+        pinged: Instant::now(),
+        missed: 0,
+    };
     // Clear the last frame before leaving the driver layer. Reactive effects
     // may redraw only the pressed keys, leaving stale colors elsewhere.
-    let shown = lights.enter(out).and_then(|()| body(&mut lights, out)).and_then(|()| lights.show(&DARK));
+    let shown = lights
+        .enter(out)
+        .and_then(|()| body(&mut lights, out))
+        .and_then(|()| lights.show(&DARK));
     finish(dev, &pause, shown, out)
 }
 
@@ -360,11 +391,19 @@ pub fn test(dev: &mut impl Port, pause: impl Fn(Duration), out: &mut impl Out) -
         let before = lights.missed;
         for frame in 0..MOVES {
             let mut next = DARK;
-            next[frame as usize * 3 % LIGHTS..].iter_mut().take(20).for_each(|light| *light = CYAN);
+            next[frame as usize * 3 % LIGHTS..]
+                .iter_mut()
+                .take(20)
+                .for_each(|light| *light = CYAN);
             lights.show(&next)?;
             lights.rest(MOVING);
         }
-        writeln!(out, "Moving: {} pictures, {} parts sent again", MOVES, lights.missed - before)?;
+        writeln!(
+            out,
+            "Moving: {} pictures, {} parts sent again",
+            MOVES,
+            lights.missed - before
+        )?;
         Ok(())
     })
 }
@@ -463,7 +502,14 @@ fn stream_to(
 pub fn stream(keys: &LiveKeys, next: impl FnMut() -> Next) -> Result<Ended> {
     let mut dev = super::Device::open()?;
     let uptime = crate::screen::uptime;
-    stream_to(&mut dev, std::thread::sleep, uptime, super::is_wanted, keys, next)
+    stream_to(
+        &mut dev,
+        std::thread::sleep,
+        uptime,
+        super::is_wanted,
+        keys,
+        next,
+    )
 }
 
 pub(super) fn known(dev: &mut impl Port) -> Result<()> {
@@ -472,9 +518,17 @@ pub(super) fn known(dev: &mut impl Port) -> Result<()> {
 }
 
 /// Also after an error, since the switch may have worked anyway.
-pub(super) fn finish(dev: &mut impl Port, pause: &impl Fn(Duration), shown: Result<()>, out: &mut impl Out) -> Result<()> {
+pub(super) fn finish(
+    dev: &mut impl Port,
+    pause: &impl Fn(Duration),
+    shown: Result<()>,
+    out: &mut impl Out,
+) -> Result<()> {
     if let Err(error) = back(dev, pause) {
-        let first = shown.err().map(|e| format!(" First error: {e}")).unwrap_or_default();
+        let first = shown
+            .err()
+            .map(|e| format!(" First error: {e}"))
+            .unwrap_or_default();
         return Err(Error::other(format!(
             "Could not go back to the base layer: {error}. Unplug the keyboard and plug it in again.{first}"
         )));
@@ -546,7 +600,11 @@ pub(super) mod fake {
         }
 
         fn macro_key(&mut self, _: Duration) -> Result<Option<u8>> {
-            Ok(if self.keys.is_empty() { None } else { self.keys.remove(0) })
+            Ok(if self.keys.is_empty() {
+                None
+            } else {
+                self.keys.remove(0)
+            })
         }
     }
 }
@@ -566,33 +624,59 @@ mod tests {
 
     #[test]
     fn lights_one_key_and_goes_back() {
-        let mut board = Board { model: 9, ..Default::default() };
+        let mut board = Board {
+            model: 9,
+            ..Default::default()
+        };
         let (result, out) = run(&mut board);
         result.unwrap();
-        assert_eq!(board.first_write, Some(Duration::from_secs(3)), "hands off first");
+        assert_eq!(
+            board.first_write,
+            Some(Duration::from_secs(3)),
+            "hands off first"
+        );
         assert_eq!(board.sent[..2], [Write::Ping, Write::Driver]);
         assert_eq!(board.sent.last(), Some(&Write::Base));
         assert_eq!(board.sent.iter().filter(|w| **w == Write::Base).count(), 1);
-        assert_eq!(board.sent.iter().filter(|w| **w == Write::Show).count(), 2 + 30 + 2 + 30 + 1 + MOVES as usize + 1);
+        assert_eq!(
+            board.sent.iter().filter(|w| **w == Write::Show).count(),
+            2 + 30 + 2 + 30 + 1 + MOVES as usize + 1
+        );
         assert!(out.contains("Back on the base layer") && out.contains("per second"));
     }
 
     #[test]
     fn another_model_is_left_alone() {
-        let mut board = Board { model: 10, ..Default::default() };
-        assert!(run(&mut board).0.unwrap_err().to_string().contains("not known"));
+        let mut board = Board {
+            model: 10,
+            ..Default::default()
+        };
+        assert!(
+            run(&mut board)
+                .0
+                .unwrap_err()
+                .to_string()
+                .contains("not known")
+        );
         assert!(board.sent.is_empty());
     }
 
     #[test]
     fn any_error_still_goes_back() {
-        let mut board = Board { model: 9, ..Default::default() };
+        let mut board = Board {
+            model: 9,
+            ..Default::default()
+        };
         run(&mut board).0.unwrap();
         let all = board.sent.len();
         // Ping, layer, 10 parts and the end. Errors in there are tried again.
         let enter = 13;
         for at in 0..all - 1 {
-            let mut board = Board { model: 9, fail: vec![at], ..Default::default() };
+            let mut board = Board {
+                model: 9,
+                fail: vec![at],
+                ..Default::default()
+            };
             let (result, out) = run(&mut board);
             let what = board.sent[at];
             if at < 2 {
@@ -604,22 +688,37 @@ mod tests {
                 assert_eq!(board.sent[at + 1..at + 3], [Write::Ping, what], "{at}");
                 assert_eq!(board.sent.len(), all + 2, "{at}");
             } else {
-                assert!(result.is_err() && board.sent.len() == at + 2, "{at}: stops at once");
+                assert!(
+                    result.is_err() && board.sent.len() == at + 2,
+                    "{at}: stops at once"
+                );
             }
             assert_eq!(board.sent.last(), Some(&Write::Base), "{at}");
         }
         // A keyboard that answers pings but no pictures any more.
         for at in [enter, enter + 1, all - 2] {
             let again = (0..RESENDS as usize).map(|n| at + n * 2).collect();
-            let mut board = Board { model: 9, fail: again, ..Default::default() };
+            let mut board = Board {
+                model: 9,
+                fail: again,
+                ..Default::default()
+            };
             assert!(run(&mut board).0.is_err(), "{at}");
             assert_eq!(board.sent.len(), at + 2 * RESENDS as usize, "{at}");
             assert_eq!(board.sent.last(), Some(&Write::Base), "{at}");
         }
         // The way back itself fails once, then for good.
-        let mut board = Board { model: 9, fail: vec![all - 1], ..Default::default() };
+        let mut board = Board {
+            model: 9,
+            fail: vec![all - 1],
+            ..Default::default()
+        };
         run(&mut board).0.unwrap();
-        let mut board = Board { model: 9, fail: (0..999).collect(), ..Default::default() };
+        let mut board = Board {
+            model: 9,
+            fail: (0..999).collect(),
+            ..Default::default()
+        };
         let error = run(&mut board).0.unwrap_err().to_string();
         assert!(error.contains("Unplug") && error.contains("First error"));
         assert_eq!(board.sent[..8], [Write::Ping; 8]);
@@ -628,102 +727,190 @@ mod tests {
 
     #[test]
     fn sends_only_what_changed() {
-        let mut board = Board { model: 9, ..Default::default() };
+        let mut board = Board {
+            model: 9,
+            ..Default::default()
+        };
         let mut last = DARK;
         last[131] = CYAN;
-        with_lights(&mut board, |_| (), &mut vec![], |lights, _| {
-            lights.dev.sent.clear();
-            lights.show(&DARK)?;
-            assert!(lights.dev.sent.is_empty(), "the same again");
-            lights.show(&last)?;
-            let mut colors = [[0; 3]; PART];
-            colors[5] = CYAN;
-            assert_eq!(lights.dev.sent, [Write::Light { part: 9, colors }, Write::Show]);
-            // After an error the next picture is sent whole.
-            lights.dev.fail = (2..99).collect();
-            assert!(lights.show(&DARK).is_err());
-            lights.dev.sent.clear();
-            lights.dev.fail.clear();
-            lights.show(&DARK)?;
-            assert_eq!(lights.dev.sent.len(), PARTS + 1);
-            Ok(())
-        })
+        with_lights(
+            &mut board,
+            |_| (),
+            &mut vec![],
+            |lights, _| {
+                lights.dev.sent.clear();
+                lights.show(&DARK)?;
+                assert!(lights.dev.sent.is_empty(), "the same again");
+                lights.show(&last)?;
+                let mut colors = [[0; 3]; PART];
+                colors[5] = CYAN;
+                assert_eq!(
+                    lights.dev.sent,
+                    [Write::Light { part: 9, colors }, Write::Show]
+                );
+                // After an error the next picture is sent whole.
+                lights.dev.fail = (2..99).collect();
+                assert!(lights.show(&DARK).is_err());
+                lights.dev.sent.clear();
+                lights.dev.fail.clear();
+                lights.show(&DARK)?;
+                assert_eq!(lights.dev.sent.len(), PARTS + 1);
+                Ok(())
+            },
+        )
         .unwrap();
     }
 
     #[test]
     fn a_refused_picture_is_an_error() {
-        let mut board = Board { model: 9, refuse: true, ..Default::default() };
-        assert!(run(&mut board).0.unwrap_err().to_string().contains("refused"));
+        let mut board = Board {
+            model: 9,
+            refuse: true,
+            ..Default::default()
+        };
+        assert!(
+            run(&mut board)
+                .0
+                .unwrap_err()
+                .to_string()
+                .contains("refused")
+        );
         assert_eq!(board.sent.last(), Some(&Write::Base));
-        assert_eq!(board.sent.iter().filter(|w| **w == Write::Driver).count(), 8);
+        assert_eq!(
+            board.sent.iter().filter(|w| **w == Write::Driver).count(),
+            8
+        );
         assert_eq!(board.sent.iter().filter(|w| **w == Write::Live).count(), 4);
     }
 
     /// Runs with a clock that `jump` moves on once more at that tick.
     fn streamed(board: &mut Board, jump: Option<u32>, want: u32, stop: u32) -> Result<Ended> {
         let (time, ticks) = (Cell::new(Duration::ZERO), Cell::new(0));
-        let keys = super::super::remap::Change::keys(false, &["caps=esc".into()]).unwrap().live();
+        let keys = super::super::remap::Change::keys(false, &["caps=esc".into()])
+            .unwrap()
+            .live();
         let pause = |step| time.set(time.get() + step);
         let clock = || {
-            let sleep = if jump.is_some_and(|at| ticks.get() >= at) { 60 } else { 0 };
+            let sleep = if jump.is_some_and(|at| ticks.get() >= at) {
+                60
+            } else {
+                0
+            };
             time.get() + Duration::from_secs(sleep)
         };
-        stream_to(board, pause, clock, || ticks.get() == want, &keys, || {
-            ticks.set(ticks.get() + 1);
-            match ticks.get() {
-                1 => Next::Show([CYAN; LIGHTS]),
-                n if n == stop => Next::Stop,
-                _ => Next::Same,
-            }
-        })
+        stream_to(
+            board,
+            pause,
+            clock,
+            || ticks.get() == want,
+            &keys,
+            || {
+                ticks.set(ticks.get() + 1);
+                match ticks.get() {
+                    1 => Next::Show([CYAN; LIGHTS]),
+                    n if n == stop => Next::Stop,
+                    _ => Next::Same,
+                }
+            },
+        )
     }
 
     #[test]
     fn a_stream_ends_for_the_right_reason() {
         for (jump, want, stop, ended) in [
-            (None, 99, 5, Ended::Stopped), (None, 3, 5, Ended::Wanted), (Some(3), 99, 5, Ended::Lapsed),
+            (None, 99, 5, Ended::Stopped),
+            (None, 3, 5, Ended::Wanted),
+            (Some(3), 99, 5, Ended::Lapsed),
         ] {
-            let mut board = Board { model: 9, ..Default::default() };
+            let mut board = Board {
+                model: 9,
+                ..Default::default()
+            };
             assert_eq!(streamed(&mut board, jump, want, stop).unwrap(), ended);
             assert_eq!(board.sent.last(), Some(&Write::Base), "{ended:?}");
             // All keys at once, on the driver layer and before the first picture.
-            let keys: Vec<_> = (0..board.sent.len()).filter(|&n| matches!(board.sent[n], Write::LiveKeys(_))).collect();
-            assert!(keys == (13..21).collect::<Vec<_>>() && board.sent[1] == Write::Driver, "{keys:?}");
+            let keys: Vec<_> = (0..board.sent.len())
+                .filter(|&n| matches!(board.sent[n], Write::LiveKeys(_)))
+                .collect();
+            assert!(
+                keys == (13..21).collect::<Vec<_>>() && board.sent[1] == Write::Driver,
+                "{keys:?}"
+            );
             // Dark at the start, the picture, dark at the end.
             assert_eq!(board.sent.iter().filter(|w| **w == Write::Show).count(), 3);
         }
         // Pulled out: every write fails from then on.
-        let mut board = Board { model: 9, fail: (26..999).collect(), ..Default::default() };
+        let mut board = Board {
+            model: 9,
+            fail: (26..999).collect(),
+            ..Default::default()
+        };
         assert!(streamed(&mut board, None, 99, 50).is_err());
     }
 
     #[test]
     fn macros_play_on_the_driver_layer() {
         let file = r#"{"fn": {"h": "macro:x"}, "macros": {"x": {"type": "Hi"}}}"#;
-        let live = || super::super::remap::Change::layer(&serde_json::from_str(file).unwrap()).unwrap().live();
+        let live = || {
+            super::super::remap::Change::layer(&serde_json::from_str(file).unwrap())
+                .unwrap()
+                .live()
+        };
         let play = |board: &mut Board| {
             let mut ticks = 0;
-            stream_to(board, |_| (), || Duration::ZERO, || false, &live(), || {
-                ticks += 1;
-                if ticks == 6 { Next::Stop } else { Next::Same }
-            })
+            stream_to(
+                board,
+                |_| (),
+                || Duration::ZERO,
+                || false,
+                &live(),
+                || {
+                    ticks += 1;
+                    if ticks == 6 { Next::Stop } else { Next::Same }
+                },
+            )
         };
         let held = |board: &Board| -> Vec<Press> {
-            board.sent.iter().filter_map(|w| if let Write::Hold(Held(p)) = w { Some(*p) } else { None }).collect()
+            board
+                .sent
+                .iter()
+                .filter_map(|w| {
+                    if let Write::Hold(Held(p)) = w {
+                        Some(*p)
+                    } else {
+                        None
+                    }
+                })
+                .collect()
         };
         // Macro 5 does not exist.
-        let mut board = Board { model: 9, keys: vec![None, Some(5), Some(0)], ..Default::default() };
+        let mut board = Board {
+            model: 9,
+            keys: vec![None, Some(5), Some(0)],
+            ..Default::default()
+        };
         play(&mut board).unwrap();
         assert_eq!(held(&board), [(0x0b, 2), (0, 0), (0x0c, 0), (0, 0)]);
-        let first = board.sent.iter().position(|w| matches!(w, Write::Hold(_))).unwrap();
+        let first = board
+            .sent
+            .iter()
+            .position(|w| matches!(w, Write::Hold(_)))
+            .unwrap();
         let page = board.sent[first].request().unwrap();
-        assert_eq!((page[..6].to_vec(), &page[8..11]), (vec![0x15, 2, 0, 0, 0, 0], &[2, 0x0b, 0][..]));
+        assert_eq!(
+            (page[..6].to_vec(), &page[8..11]),
+            (vec![0x15, 2, 0, 0, 0, 0], &[2, 0x0b, 0][..])
+        );
         assert_eq!(format!("{:?}", board.sent[first]), "Hold(..)");
 
         // A key that cannot be pressed is let go of all the same.
         let fail = (0..RESENDS as usize).map(|n| first + n * 2).collect();
-        let mut board = Board { model: 9, keys: vec![None, None, Some(0)], fail, ..Default::default() };
+        let mut board = Board {
+            model: 9,
+            keys: vec![None, None, Some(0)],
+            fail,
+            ..Default::default()
+        };
         assert!(play(&mut board).is_err());
         assert_eq!(held(&board).last(), Some(&(0, 0)));
         assert_eq!(board.sent.last(), Some(&Write::Base));
@@ -745,16 +932,29 @@ mod tests {
         broken[2] = 8;
         assert_eq!(macro_down(&broken), None);
         // A report of keys is no answer to a macro either.
-        assert_eq!(Write::Hold(Held((4, 0))).answer(&packet([0x15, 4, 0, 0])).unwrap(), None);
+        assert_eq!(
+            Write::Hold(Held((4, 0)))
+                .answer(&packet([0x15, 4, 0, 0]))
+                .unwrap(),
+            None
+        );
     }
 
     #[test]
     fn saving_touches_only_the_lighting_of_layer_3() {
-        let save = |board: &mut Board| super::super::saved::save(board, &[CYAN; LIGHTS], |_| (), &mut vec![]);
-        let mut board = Board { model: 9, ..Default::default() };
+        let save = |board: &mut Board| {
+            super::super::saved::save(board, &[CYAN; LIGHTS], |_| (), &mut vec![])
+        };
+        let mut board = Board {
+            model: 9,
+            ..Default::default()
+        };
         save(&mut board).unwrap();
         assert_eq!(board.sent.len(), 1 + 1 + 19 + 2);
-        assert_eq!(board.sent[board.sent.len() - 2..], [Write::Layer3, Write::Base]);
+        assert_eq!(
+            board.sent[board.sent.len() - 2..],
+            [Write::Layer3, Write::Base]
+        );
         for what in &board.sent {
             let page = what.request().unwrap();
             assert!(match page[0] {
@@ -764,17 +964,35 @@ mod tests {
             });
         }
         // Stops at the first refused block, and always ends on the base layer.
-        let mut board = Board { model: 9, refuse: true, ..Default::default() };
-        assert!(save(&mut board).unwrap_err().to_string().contains("Block 1 of 19"));
-        assert_eq!((board.sent.len(), board.sent.last()), (4, Some(&Write::Base)));
-        let mut board = Board { model: 10, ..Default::default() };
+        let mut board = Board {
+            model: 9,
+            refuse: true,
+            ..Default::default()
+        };
+        assert!(
+            save(&mut board)
+                .unwrap_err()
+                .to_string()
+                .contains("Block 1 of 19")
+        );
+        assert_eq!(
+            (board.sent.len(), board.sent.last()),
+            (4, Some(&Write::Base))
+        );
+        let mut board = Board {
+            model: 10,
+            ..Default::default()
+        };
         assert!(save(&mut board).is_err() && board.sent.is_empty());
     }
 
     #[test]
     fn requests_are_exact() {
         for (what, head) in [
-            (Write::Base, [0x0b, 1]), (Write::Driver, [0x0b, 5]), (Write::Ping, [0x0c, 0]), (Write::Show, [0x1a, 2]),
+            (Write::Base, [0x0b, 1]),
+            (Write::Driver, [0x0b, 5]),
+            (Write::Ping, [0x0c, 0]),
+            (Write::Show, [0x1a, 2]),
         ] {
             let page = what.request().unwrap();
             assert_eq!(page[..2], head);
@@ -786,7 +1004,10 @@ mod tests {
         let part = |part| Write::Light { part, colors }.request();
         let page = part(1).unwrap();
         assert_eq!(page[..6], [0x1a, 1, 56, 0, 0, 56]);
-        assert_eq!(page[8..20], [0, 0, 0, 100, 0x64, 0xe1, 0xd2, 100, 0, 0, 0, 100]);
+        assert_eq!(
+            page[8..20],
+            [0, 0, 0, 100, 0x64, 0xe1, 0xd2, 100, 0, 0, 0, 100]
+        );
         let page = part(9).unwrap();
         assert_eq!(page[..6], [0x1a, 1, 0xf8, 1, 0, 24]);
         assert!(page[32..].iter().all(|&b| b == 0));

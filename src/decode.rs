@@ -225,7 +225,11 @@ fn keymap(out: &mut String, s: &Snapshot, all: bool) {
             let used = referenced.contains(&id);
             if used || !filled {
                 // Past the last real slot, reads show stored pictures.
-                let status = if id < crate::live_macro::SLOTS.into() { status } else { "not a macro, picture storage".into() };
+                let status = if id < crate::live_macro::SLOTS.into() {
+                    status
+                } else {
+                    "not a macro, picture storage".into()
+                };
                 writeln!(
                     out,
                     "  Macro #{id}  {}  {status}",

@@ -26,8 +26,13 @@ const SILENCE: f32 = 0.0005;
 /// The theme comes back after this long without sound.
 const PATIENCE: Duration = Duration::from_secs(3);
 /// From the space bar up. CyberPastel: purple, lilac, orchid, cyan.
-const COLORS: [Rgb; 5] =
-    [[0x78, 0x50, 0xdc], [0x78, 0x50, 0xdc], [0xc8, 0xa5, 0xff], [0xf0, 0x91, 0xeb], [0x64, 0xe1, 0xd2]];
+const COLORS: [Rgb; 5] = [
+    [0x78, 0x50, 0xdc],
+    [0x78, 0x50, 0xdc],
+    [0xc8, 0xa5, 0xff],
+    [0xf0, 0x91, 0xeb],
+    [0x64, 0xe1, 0xd2],
+];
 /// Of keys above the bars, so that all can still be seen.
 const DIM: f32 = 0.05;
 
@@ -84,7 +89,9 @@ impl Meter {
 
     /// None once it has been silent for a while.
     fn read(&mut self, sound: &[f32], now: Instant) -> Option<Bars> {
-        let passed = self.last.map_or(0.0, |last| now.saturating_duration_since(last).as_secs_f32());
+        let passed = self.last.map_or(0.0, |last| {
+            now.saturating_duration_since(last).as_secs_f32()
+        });
         self.last = Some(now);
         let loud = (sound.iter().map(|s| s * s).sum::<f32>() / WINDOW as f32).sqrt() > SILENCE;
         let mut strengths = [0.0; COLUMNS];
@@ -99,7 +106,10 @@ impl Meter {
             let level = 1.0 + 20.0 * (strength / self.peak.max(f32::MIN_POSITIVE)).log10() / RANGE;
             *bar = (*bar - FALL * passed).max(level).clamp(0.0, 1.0);
         }
-        if self.heard.is_none_or(|heard| now.saturating_duration_since(heard) > PATIENCE) {
+        if self
+            .heard
+            .is_none_or(|heard| now.saturating_duration_since(heard) > PATIENCE)
+        {
             self.peak = 0.0;
             return None;
         }
@@ -124,7 +134,11 @@ type Heard = Arc<Mutex<(Vec<f32>, Option<Instant>)>>;
 
 fn keep(heard: &Heard, new: &[u8]) {
     let mut heard = heard.lock().unwrap_or_else(|e| e.into_inner());
-    let samples = new.as_chunks::<2>().0.iter().map(|s| f32::from(i16::from_le_bytes(*s)) / 32768.0);
+    let samples = new
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|s| f32::from(i16::from_le_bytes(*s)) / 32768.0);
     heard.0.extend(samples);
     let old = heard.0.len().saturating_sub(WINDOW);
     heard.0.drain(..old);
@@ -148,9 +162,18 @@ impl Music {
     pub fn listen() -> Result<Self> {
         let mut parec = Command::new("parec")
             // The monitor of an output is what it plays.
-            .args(["--device=@DEFAULT_MONITOR@", "--raw", "--format=s16le", "--channels=1", "--latency-msec=20"])
+            .args([
+                "--device=@DEFAULT_MONITOR@",
+                "--raw",
+                "--format=s16le",
+                "--channels=1",
+                "--latency-msec=20",
+            ])
             .arg(format!("--rate={RATE}"))
-            .args(["--client-name=gk68-gui", "--stream-name=Lights of the keyboard"])
+            .args([
+                "--client-name=gk68-gui",
+                "--stream-name=Lights of the keyboard",
+            ])
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .spawn()
@@ -165,11 +188,18 @@ impl Music {
                 keep(&to, &new);
             }
         });
-        Ok(Self { parec, heard, meter: Meter::new(), ended: false })
+        Ok(Self {
+            parec,
+            heard,
+            meter: Meter::new(),
+            ended: false,
+        })
     }
 
     pub fn silent(&self) -> Option<&str> {
-        self.ended.then_some("The sound output cannot be heard any more. Turn music off and on to try again")
+        self.ended.then_some(
+            "The sound output cannot be heard any more. Turn music off and on to try again",
+        )
     }
 
     /// Draws bars over the picture while there is sound.
@@ -180,7 +210,9 @@ impl Music {
         let sound = {
             let heard = self.heard.lock().unwrap_or_else(|e| e.into_inner());
             // An output that plays nothing may send nothing at all.
-            let fresh = heard.1.is_some_and(|at| at.elapsed() < Duration::from_millis(200));
+            let fresh = heard
+                .1
+                .is_some_and(|at| at.elapsed() < Duration::from_millis(200));
             if fresh { heard.0.clone() } else { vec![] }
         };
         if let Some(bars) = self.meter.read(&sound, now) {
@@ -202,17 +234,23 @@ mod tests {
     use gk68::semitek::light::DARK;
 
     fn tone(hertz: f32, loud: f32) -> Vec<f32> {
-        (0..WINDOW).map(|n| loud * (n as f32 / RATE as f32 * hertz * std::f32::consts::TAU).sin()).collect()
+        (0..WINDOW)
+            .map(|n| loud * (n as f32 / RATE as f32 * hertz * std::f32::consts::TAU).sin())
+            .collect()
     }
 
     fn highest(bars: &Bars) -> usize {
-        (0..COLUMNS).max_by(|&a, &b| bars[a].total_cmp(&bars[b])).unwrap()
+        (0..COLUMNS)
+            .max_by(|&a, &b| bars[a].total_cmp(&bars[b]))
+            .unwrap()
     }
 
     #[test]
     fn tones_go_from_left_to_right() {
         let column = |hertz| highest(&Meter::new().strengths(&tone(hertz, 0.5)));
-        let all: Vec<_> = [50.0, 100.0, 200.0, 400.0, 800.0, 1600.0, 3200.0, 6400.0].map(column).into();
+        let all: Vec<_> = [50.0, 100.0, 200.0, 400.0, 800.0, 1600.0, 3200.0, 6400.0]
+            .map(column)
+            .into();
         assert_eq!((all[0], all[7]), (0, 14));
         assert!(all.is_sorted_by(|a, b| a < b), "{all:?}");
     }
@@ -220,7 +258,9 @@ mod tests {
     #[test]
     fn quiet_music_fills_the_keyboard_too() {
         for loud in [0.01, 0.9] {
-            let bars = Meter::new().read(&tone(800.0, loud), Instant::now()).unwrap();
+            let bars = Meter::new()
+                .read(&tone(800.0, loud), Instant::now())
+                .unwrap();
             assert!(bars[highest(&bars)] > 0.99, "{loud}");
             assert!(bars[0] == 0.0 && bars[14] == 0.0, "{loud}: {bars:?}");
         }
@@ -230,7 +270,10 @@ mod tests {
     fn bars_fall_and_then_the_theme_is_back() {
         let (mut meter, start) = (Meter::new(), Instant::now());
         let at = |ms| start + Duration::from_millis(ms);
-        assert!(meter.read(&vec![0.0; WINDOW], start).is_none(), "nothing was heard yet");
+        assert!(
+            meter.read(&vec![0.0; WINDOW], start).is_none(),
+            "nothing was heard yet"
+        );
         let up = meter.read(&tone(800.0, 0.5), at(20)).unwrap();
         let column = highest(&up);
         let later = meter.read(&vec![0.0; WINDOW], at(220)).unwrap();
@@ -251,7 +294,10 @@ mod tests {
         // Left Ctrl, Shift and Caps Lock, but not Tab and Escape. On the right, Backspace to Right.
         assert!(lit(88) && lit(66) && lit(44) && !lit(22) && !lit(0));
         assert!(lit(14) && lit(102) && !lit(94));
-        assert!(places().all(|(light, ..)| picture[light] != [0; 3]), "all can be seen");
+        assert!(
+            places().all(|(light, ..)| picture[light] != [0; 3]),
+            "all can be seen"
+        );
     }
 
     #[test]
@@ -261,6 +307,9 @@ mod tests {
             keep(&heard, &value.to_le_bytes().repeat(600));
         }
         let heard = heard.lock().unwrap();
-        assert_eq!((heard.0.len(), heard.0[0], heard.0[1023]), (WINDOW, 2.0 / 32768.0, 3.0 / 32768.0));
+        assert_eq!(
+            (heard.0.len(), heard.0[0], heard.0[1023]),
+            (WINDOW, 2.0 / 32768.0, 3.0 / 32768.0)
+        );
     }
 }

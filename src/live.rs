@@ -9,8 +9,8 @@ use crate::live_options::OptionFrame;
 use crate::live_profile::ProfileFrame;
 use crate::live_switch::SwitchFrame;
 use crate::rgb::{Changes, Frame, Lights, Mode, Paint, apply, current};
-use crate::theme::PictureFrame;
 use crate::snapshot::{Header, parse_page};
+use crate::theme::PictureFrame;
 use crate::{Page, Result, hex, identity, packet};
 use serde_json::{Value, json};
 use std::io::{Error, Write};
@@ -205,7 +205,12 @@ pub fn rgb_set_from(
 ) -> Result<()> {
     let (id, now) = preflight(dev)?;
     if saved_setting(file, &id)?.0 != now {
-        save(&record("rgb_original", &id, &now, &Frame::new(fields(&now)?.0)?))?;
+        save(&record(
+            "rgb_original",
+            &id,
+            &now,
+            &Frame::new(fields(&now)?.0)?,
+        ))?;
     }
     rgb_restore(dev, file, pause, out)
 }
@@ -221,7 +226,10 @@ pub fn rgb_restore(
     let (saved, frame) = saved_setting(file, &id)?;
     let _ = writeln!(out, "Current    {}", lights(&now, false));
     if now == saved {
-        let _ = writeln!(out, "Already matches the saved setting. Nothing was written.");
+        let _ = writeln!(
+            out,
+            "Already matches the saved setting. Nothing was written."
+        );
         return Ok(());
     }
     write_checked(dev, &frame, &saved, &pause)
@@ -275,7 +283,10 @@ pub fn rgb_test(
         restored = write_checked(dev, &restore, &original, &pause);
         match &restored {
             Ok(()) => {
-                let _ = writeln!(out, "Restored   attempt {attempt}, reply matches the original");
+                let _ = writeln!(
+                    out,
+                    "Restored   attempt {attempt}, reply matches the original"
+                );
                 break;
             }
             Err(e) => {
@@ -412,7 +423,10 @@ mod tests {
             saved = Some(v.clone());
             Ok(())
         };
-        (paint_effects(dev, Paint::CyberPastel, keep, |_| (), &mut vec![]), saved)
+        (
+            paint_effects(dev, Paint::CyberPastel, keep, |_| (), &mut vec![]),
+            saved,
+        )
     }
 
     #[test]
@@ -420,7 +434,10 @@ mod tests {
         let mut dev = sim(NOW);
         let (result, saved) = paint(&mut dev);
         result.unwrap();
-        assert_eq!((dev.writes.len(), dev.rgb), (17, [6, 2, 4, 7, 0xff, 0x53, 0xf3]));
+        assert_eq!(
+            (dev.writes.len(), dev.rgb),
+            (17, [6, 2, 4, 7, 0xff, 0x53, 0xf3])
+        );
         rgb_restore(&mut dev, &saved.unwrap(), |_| (), &mut vec![]).unwrap();
         assert_eq!(dev.rgb, NOW);
         // From a picture, one more write brings the picture back.
@@ -432,22 +449,45 @@ mod tests {
 
     #[test]
     fn paint_stops_at_the_first_problem_and_refuses_early() {
-        for fault in [Fault::Ignored, Fault::ErrorApplied, Fault::ReadBack, Fault::Corrupt] {
+        for fault in [
+            Fault::Ignored,
+            Fault::ErrorApplied,
+            Fault::ReadBack,
+            Fault::Corrupt,
+        ] {
             let mut dev = sim(NOW);
             dev.faults = vec![(5, fault)];
             let error = paint(&mut dev).0.unwrap_err().to_string();
-            assert!(error.contains("4 of 17") && error.contains("with is back"), "{error}");
+            assert!(
+                error.contains("4 of 17") && error.contains("with is back"),
+                "{error}"
+            );
             assert_eq!((dev.writes.len(), dev.rgb), (6, NOW));
         }
         let mut dev = sim(NOW);
         dev.faults = vec![(5, Fault::Ignored), (6, Fault::Ignored)];
-        assert!(paint(&mut dev).0.unwrap_err().to_string().contains("NOT back"));
+        assert!(
+            paint(&mut dev)
+                .0
+                .unwrap_err()
+                .to_string()
+                .contains("NOT back")
+        );
         for mut dev in [
             sim([0, 4, 0, 7, 0, 0, 0]),
             sim([6, 2, 0, 8, 1, 1, 1]),
-            Sim { model: [0x98, 11], ..sim(NOW) },
-            Sim { drift_after: Some(1), ..sim(NOW) },
-            Sim { echo: true, ..sim(NOW) },
+            Sim {
+                model: [0x98, 11],
+                ..sim(NOW)
+            },
+            Sim {
+                drift_after: Some(1),
+                ..sim(NOW)
+            },
+            Sim {
+                echo: true,
+                ..sim(NOW)
+            },
         ] {
             let (result, saved) = paint(&mut dev);
             assert!(result.is_err() && saved.is_none() && dev.writes.is_empty());
@@ -480,7 +520,12 @@ mod tests {
         let text = saved["restore_frame"].as_str().unwrap();
         assert!(text.starts_with("07060204089696962200"));
         assert_eq!(text.len(), 128);
-        assert!(saved["rgb_reply"].as_str().unwrap().starts_with("8706020408969696"));
+        assert!(
+            saved["rgb_reply"]
+                .as_str()
+                .unwrap()
+                .starts_with("8706020408969696")
+        );
     }
 
     #[test]
@@ -594,7 +639,14 @@ mod tests {
         };
         rgb_set_from(&mut dev, &file, keep, |_| (), &mut vec![]).unwrap();
         assert!(dev.rgb == NOW && dev.writes.len() == 2);
-        rgb_set_from(&mut dev, &file, |_| panic!("nothing to do"), |_| (), &mut vec![]).unwrap();
+        rgb_set_from(
+            &mut dev,
+            &file,
+            |_| panic!("nothing to do"),
+            |_| (),
+            &mut vec![],
+        )
+        .unwrap();
         restore(&mut dev, &kept.unwrap()).unwrap();
         assert!(dev.rgb == changed && dev.writes.len() == 3);
         // Nothing is written if there is no backup.

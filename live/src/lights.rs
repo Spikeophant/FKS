@@ -59,7 +59,15 @@ fn ripple(picture: &mut Picture, age: Duration) {
 impl Lights {
     pub fn new(theme: &Theme, messages: Receiver<Event>, music: Option<Music>) -> Self {
         let notes = Notes::default();
-        Self { theme: themed(theme), messages, notes, music, ripple: None, shown: None, over: false }
+        Self {
+            theme: themed(theme),
+            messages,
+            notes,
+            music,
+            ripple: None,
+            shown: None,
+            over: false,
+        }
     }
 
     /// Whether the listener has ended.
@@ -165,7 +173,11 @@ mod tests {
     use std::sync::mpsc::channel;
 
     fn event(number: u64) -> Event {
-        let message = Message { app: "test".into(), title: "hi".into(), body: String::new() };
+        let message = Message {
+            app: "test".into(),
+            title: "hi".into(),
+            body: String::new(),
+        };
         Event::New((":1".into(), number), message)
     }
 
@@ -178,7 +190,10 @@ mod tests {
 
     #[test]
     fn a_message_ripples_and_stays_on_escape() {
-        let theme = Theme::parse(&serde_json::from_str(include_str!("../../themes/cyberpastel.json")).unwrap()).unwrap();
+        let theme = Theme::parse(
+            &serde_json::from_str(include_str!("../../themes/cyberpastel.json")).unwrap(),
+        )
+        .unwrap();
         let plain = themed(&theme);
         let (send, messages) = channel();
         let mut lights = Lights::new(&theme, messages, None);
@@ -231,7 +246,12 @@ mod tests {
             }
         };
         let told = Cell::new(0);
-        run(connect, &|| false, |time| slept.set(slept.get() + time), |_| told.set(told.get() + 1));
+        run(
+            connect,
+            &|| false,
+            |time| slept.set(slept.get() + time),
+            |_| told.set(told.get() + 1),
+        );
         assert_eq!((calls.get(), slept.get()), (5, Duration::from_secs(13)));
         assert_eq!(told.get(), 2);
     }
@@ -240,7 +260,12 @@ mod tests {
     fn a_stop_does_not_wait() {
         let steps = Cell::new(0);
         let sleep = |_| steps.set(steps.get() + 1);
-        run(|| Err(Error::other("unplugged")), &|| steps.get() == 2, sleep, |_| ());
+        run(
+            || Err(Error::other("unplugged")),
+            &|| steps.get() == 2,
+            sleep,
+            |_| (),
+        );
         assert_eq!(steps.get(), 2);
     }
 }

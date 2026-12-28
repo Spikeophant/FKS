@@ -307,7 +307,11 @@ mod tests {
         });
         for text in [render(&old, &full), render(&full, &old)] {
             assert!(text.contains("20 report groups compared"));
-            assert!(text.contains("NOT compared, present in only one file: 76 groups (50 macro slots, "));
+            assert!(
+                text.contains(
+                    "NOT compared, present in only one file: 76 groups (50 macro slots, "
+                )
+            );
             assert!(text.contains("side_rgb"));
         }
     }

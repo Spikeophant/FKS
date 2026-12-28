@@ -10,13 +10,29 @@ use std::ops::RangeInclusive;
 use std::time::Duration;
 
 /// Expected keys, in reading order.
-const EXPECTED: &[RangeInclusive<usize>] =
-    &[0..=0, 2..=14, 22..=22, 24..=36, 44..=44, 46..=56, 58..=58, 66..=66, 68..=77, 88..=90];
+const EXPECTED: &[RangeInclusive<usize>] = &[
+    0..=0,
+    2..=14,
+    22..=22,
+    24..=36,
+    44..=44,
+    46..=56,
+    58..=58,
+    66..=66,
+    68..=77,
+    88..=90,
+];
 /// Right Shift, Up and Delete are in the first, Space to Right in the second.
 const OPEN: [RangeInclusive<usize>; 2] = [78..=87, 91..=109];
 /// Easy to tell apart and to name. Repeats, but the keys are in order.
-const CODE: [[u8; 3]; 6] =
-    [[255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 170, 0], [255, 0, 255], [0, 255, 255]];
+const CODE: [[u8; 3]; 6] = [
+    [255, 0, 0],
+    [0, 255, 0],
+    [0, 0, 255],
+    [255, 170, 0],
+    [255, 0, 255],
+    [0, 255, 255],
+];
 const RED: [u8; 3] = CODE[0];
 
 fn expected() -> impl Iterator<Item = usize> {
@@ -30,7 +46,9 @@ fn is_open(light: usize) -> bool {
 /// Expected keys cyan, all that should have no key red, open ones dark.
 fn check() -> Picture {
     let mut out = [RED; LIGHTS];
-    (0..LIGHTS).filter(|&i| is_open(i)).for_each(|i| out[i] = [0; 3]);
+    (0..LIGHTS)
+        .filter(|&i| is_open(i))
+        .for_each(|i| out[i] = [0; 3]);
     expected().for_each(|i| out[i] = CYAN);
     out
 }
@@ -47,13 +65,22 @@ fn coded() -> Picture {
 
 pub fn find(dev: &mut impl Port, pause: impl Fn(Duration), out: &mut impl Out) -> Result<()> {
     with_lights(dev, pause, out, |lights, out| {
-        writeln!(out, "1. 10 s: Every key cyan, and dark from right Shift and from Space on. Any red key?")?;
+        writeln!(
+            out,
+            "1. 10 s: Every key cyan, and dark from right Shift and from Space on. Any red key?"
+        )?;
         lights.show(&check())?;
         lights.hold(Duration::from_secs(10))?;
-        writeln!(out, "2. 20 s: Colors of  right Shift, Up, Delete  and  Space, Fn, Ctrl, Left, Down, Right?")?;
+        writeln!(
+            out,
+            "2. 20 s: Colors of  right Shift, Up, Delete  and  Space, Fn, Ctrl, Left, Down, Right?"
+        )?;
         lights.show(&coded())?;
         lights.hold(Duration::from_secs(20))?;
-        writeln!(out, "3. A light walks along every row from left to right. Does it skip or jump?")?;
+        writeln!(
+            out,
+            "3. A light walks along every row from left to right. Does it skip or jump?"
+        )?;
         for light in expected() {
             let mut one = DARK;
             one[light] = CYAN;
@@ -65,7 +92,12 @@ pub fn find(dev: &mut impl Port, pause: impl Fn(Duration), out: &mut impl Out) -
 }
 
 /// A theme on the whole keyboard.
-pub fn theme(dev: &mut impl Port, theme: &Theme, pause: impl Fn(Duration), out: &mut impl Out) -> Result<()> {
+pub fn theme(
+    dev: &mut impl Port,
+    theme: &Theme,
+    pause: impl Fn(Duration),
+    out: &mut impl Out,
+) -> Result<()> {
     let picture = themed(theme);
     with_lights(dev, pause, out, |lights, out| {
         writeln!(out, "20 s of {}", theme.name())?;
@@ -89,10 +121,19 @@ mod tests {
         assert!(keys.is_sorted_by(|a, b| a < b) && !keys.iter().any(|&i| is_open(i)));
         let (check, coded) = (check(), coded());
         for light in 0..LIGHTS {
-            let want = if keys.contains(&light) { CYAN } else if is_open(light) { [0; 3] } else { RED };
+            let want = if keys.contains(&light) {
+                CYAN
+            } else if is_open(light) {
+                [0; 3]
+            } else {
+                RED
+            };
             assert_eq!(check[light], want, "{light}");
             assert_eq!(coded[light] != [0; 3], is_open(light), "{light}");
         }
-        assert_eq!((coded[78], coded[80], coded[84], coded[91]), (CODE[0], CODE[2], CODE[0], CODE[0]));
+        assert_eq!(
+            (coded[78], coded[80], coded[84], coded[91]),
+            (CODE[0], CODE[2], CODE[0], CODE[0])
+        );
     }
 }

@@ -95,7 +95,9 @@ fn claim_in(dir: &Path, wait: Duration) -> Result<Option<(Instance, UnixListener
             return Ok(None);
         }
         if Instant::now() >= end {
-            return Err(Error::other("The app is running already, but does not answer"));
+            return Err(Error::other(
+                "The app is running already, but does not answer",
+            ));
         }
         std::thread::sleep(Duration::from_millis(100));
     }
@@ -194,7 +196,11 @@ fn icon() -> ksni::Icon {
             });
         }
     }
-    ksni::Icon { width: SIZE, height: SIZE, data }
+    ksni::Icon {
+        width: SIZE,
+        height: SIZE,
+        data,
+    }
 }
 
 /// Runs for as long as the app does. Call it once, after `claim` and `catch_signals`.
@@ -207,12 +213,17 @@ pub fn events() -> impl Stream<Item = Outside> {
     if let Some(mut signals) = SIGNALS.lock().unwrap().take() {
         let events = events.clone();
         std::thread::spawn(move || {
-            while signals.read_exact(&mut [0]).is_ok() && events.unbounded_send(Outside::Stop).is_ok() {}
+            while signals.read_exact(&mut [0]).is_ok()
+                && events.unbounded_send(Outside::Stop).is_ok()
+            {}
         });
     }
     std::thread::spawn(move || {
         let there = Arc::new(AtomicBool::new(true));
-        let tray = Tray { events: events.clone(), there: there.clone() };
+        let tray = Tray {
+            events: events.clone(),
+            there: there.clone(),
+        };
         // Fails only without a session bus. Then there is no tray, as from the start.
         if let Ok(handle) = tray.assume_sni_available(true).spawn() {
             let _ = events.unbounded_send(Outside::Tray(there.load(Ordering::Relaxed)));
@@ -267,6 +278,9 @@ mod tests {
     fn the_icon_is_whole() {
         let icon = icon();
         assert_eq!(icon.data.len() as i32, icon.width * icon.height * 4);
-        assert!(icon.data.chunks(4).any(|dot| dot[0] == 0) && icon.data.chunks(4).any(|dot| dot[0] == 0xff));
+        assert!(
+            icon.data.chunks(4).any(|dot| dot[0] == 0)
+                && icon.data.chunks(4).any(|dot| dot[0] == 0xff)
+        );
     }
 }

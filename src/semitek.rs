@@ -34,14 +34,20 @@ pub enum Read {
     Firmware,
     Model,
     /// How often keys were pressed. See counts.rs.
-    Counts { part: u8 },
+    Counts {
+        part: u8,
+    },
 }
 
 /// CRC-16/CCITT-FALSE.
 fn crc(data: &[u8]) -> u16 {
     data.iter().fold(0xffff, |crc, &byte| {
         (0..8).fold(crc ^ (u16::from(byte) << 8), |crc, _| {
-            if crc & 0x8000 != 0 { (crc << 1) ^ 0x1021 } else { crc << 1 }
+            if crc & 0x8000 != 0 {
+                (crc << 1) ^ 0x1021
+            } else {
+                crc << 1
+            }
         })
     })
 }
@@ -73,7 +79,12 @@ impl Read {
     }
 
     fn answer(self, page: &Page) -> Result<[u8; 8]> {
-        let bad = |why| Err(Error::other(format!("{self:?}: {why}: {}", hex(&page[..16]))));
+        let bad = |why| {
+            Err(Error::other(format!(
+                "{self:?}: {why}: {}",
+                hex(&page[..16])
+            )))
+        };
         if page[6..8] != packet_crc(page) {
             return bad("wrong checksum");
         }
@@ -109,13 +120,21 @@ fn once(dev: &mut impl Link) -> Result<Identity> {
     let fw = Read::Firmware.answer(&dev.read(Read::Firmware)?)?;
     let id = Read::Model.answer(&dev.read(Read::Model)?)?;
     if id[6..8] != crc(&id[..6]).to_le_bytes() {
-        return Err(Error::other(format!("Model: wrong inner checksum: {}", hex(&id))));
+        return Err(Error::other(format!(
+            "Model: wrong inner checksum: {}",
+            hex(&id)
+        )));
     }
     let (model, firmware) = (number(&id), number(&fw));
     if model == 0 || firmware == 0 {
         return Err(Error::other("The keyboard has no model or firmware number"));
     }
-    Ok(Identity { model, firmware, version: (fw[5], fw[4]), raw: [fw, id] })
+    Ok(Identity {
+        model,
+        firmware,
+        version: (fw[5], fw[4]),
+        raw: [fw, id],
+    })
 }
 
 /// Reads twice, and both must agree.
@@ -130,11 +149,20 @@ pub fn identify(dev: &mut impl Link) -> Result<Identity> {
 pub fn render(id: &Identity) -> String {
     format!(
         "Semitek GK6X keyboard\nModel     {}\nFirmware  {:08x}, version {:x}.{:02x}\nRaw       {} {}\n",
-        id.model, id.firmware, id.version.0, id.version.1, hex(&id.raw[0]), hex(&id.raw[1])
+        id.model,
+        id.firmware,
+        id.version.0,
+        id.version.1,
+        hex(&id.raw[0]),
+        hex(&id.raw[1])
     )
 }
 
-#[link(name = "libhidapi-hidraw.so.0", kind = "dylib", modifiers = "+verbatim")]
+#[link(
+    name = "libhidapi-hidraw.so.0",
+    kind = "dylib",
+    modifiers = "+verbatim"
+)]
 unsafe extern "C" {
     fn hid_write(dev: *mut c_void, buf: *const u8, len: usize) -> c_int;
     fn hid_read_timeout(dev: *mut c_void, buf: *mut u8, len: usize, ms: c_int) -> c_int;
@@ -187,13 +215,22 @@ impl Device {
         // The path remains NUL-terminated for the duration of the call.
         let ptr = unsafe { crate::hid_open_path(path.as_ptr()) };
         if ptr.is_null() {
-            return Err(Error::other(format!("Cannot open {node}. Is access allowed? See the README")));
+            return Err(Error::other(format!(
+                "Cannot open {node}. Is access allowed? See the README"
+            )));
         }
         Ok(Self::with(ptr, turn))
     }
 
     fn with(ptr: *mut c_void, turn: std::fs::File) -> Self {
-        Self { ptr, macros: VecDeque::new(), _turn: turn, pass: Pass::none(), model: None, firmware: None }
+        Self {
+            ptr,
+            macros: VecDeque::new(),
+            _turn: turn,
+            pass: Pass::none(),
+            model: None,
+            firmware: None,
+        }
     }
 
     /// Has no keyboard behind it, and may change nothing.
@@ -243,9 +280,16 @@ impl light::Port for Device {
         let mut skipped = vec![];
         loop {
             let left = end.saturating_duration_since(Instant::now());
-            let page = if left.is_zero() { None } else { self.next(left.as_millis() as c_int)? };
+            let page = if left.is_zero() {
+                None
+            } else {
+                self.next(left.as_millis() as c_int)?
+            };
             let page = page.ok_or_else(|| {
-                Error::other(format!("{what:?}: no answer, other packets: [{}]", hex(&skipped)))
+                Error::other(format!(
+                    "{what:?}: no answer, other packets: [{}]",
+                    hex(&skipped)
+                ))
             })?;
             if let Some(page) = what.answer(&page)? {
                 return Ok(page);
@@ -272,7 +316,9 @@ impl Link for Device {
     fn read(&mut self, what: Read) -> Result<Page> {
         // Something else is talking to it, or an old answer is left over.
         if !matches!(what, Read::Counts { .. }) && self.next(0)?.is_some() {
-            return Err(Error::other("Unexpected data from the keyboard. Close other configurators"));
+            return Err(Error::other(
+                "Unexpected data from the keyboard. Close other configurators",
+            ));
         }
         self.send(&what.request())?;
         if let Read::Counts { .. } = what {
@@ -286,7 +332,9 @@ impl Link for Device {
             }
             return Err(Error::other("Counts: no answer"));
         }
-        let page = self.next(1000)?.ok_or_else(|| Error::other(format!("{what:?}: no answer")))?;
+        let page = self
+            .next(1000)?
+            .ok_or_else(|| Error::other(format!("{what:?}: no answer")))?;
         let said = what.answer(&page).ok().map(|data| number(&data));
         match what {
             Read::Model => self.model = said,
@@ -349,8 +397,14 @@ mod tests {
         let (fw, id) = (reply(Read::Firmware, FIRMWARE), reply(Read::Model, MODEL));
         let mut dev = Fake(vec![fw, id, fw, id], vec![]);
         let got = identify(&mut dev).unwrap();
-        assert_eq!((got.model, got.firmware, got.version), (655491084, 0x02103901, (1, 0x12)));
-        assert_eq!(dev.1, [Read::Firmware, Read::Model, Read::Firmware, Read::Model]);
+        assert_eq!(
+            (got.model, got.firmware, got.version),
+            (655491084, 0x02103901, (1, 0x12))
+        );
+        assert_eq!(
+            dev.1,
+            [Read::Firmware, Read::Model, Read::Firmware, Read::Model]
+        );
         assert!(render(&got).contains("version 1.12"));
     }
 
@@ -360,7 +414,10 @@ mod tests {
         let fw = reply(Read::Firmware, [0x10, 0x64, 0x20, 0x90, 5, 1, 0, 0]);
         let id = reply(Read::Model, [9, 0, 0x26, 0x27, 0xff, 0xff, 0x7c, 0x48]);
         let got = identify(&mut Fake(vec![fw, id, fw, id], vec![])).unwrap();
-        assert_eq!((got.model, got.firmware, got.version), (656801801, 0x90206410, (1, 5)));
+        assert_eq!(
+            (got.model, got.firmware, got.version),
+            (656801801, 0x90206410, (1, 5))
+        );
     }
 
     #[test]
@@ -369,7 +426,12 @@ mod tests {
         let mut other = FIRMWARE;
         other[4] = 9;
         let mut dev = Fake(vec![fw, id, reply(Read::Firmware, other), id], vec![]);
-        assert!(identify(&mut dev).unwrap_err().to_string().contains("differ"));
+        assert!(
+            identify(&mut dev)
+                .unwrap_err()
+                .to_string()
+                .contains("differ")
+        );
     }
 
     #[test]
@@ -385,7 +447,15 @@ mod tests {
 
         let mut wrong = MODEL;
         wrong[0] = 13;
-        let mut dev = Fake(vec![reply(Read::Firmware, FIRMWARE), reply(Read::Model, wrong)], vec![]);
-        assert!(identify(&mut dev).unwrap_err().to_string().contains("inner checksum"));
+        let mut dev = Fake(
+            vec![reply(Read::Firmware, FIRMWARE), reply(Read::Model, wrong)],
+            vec![],
+        );
+        assert!(
+            identify(&mut dev)
+                .unwrap_err()
+                .to_string()
+                .contains("inner checksum")
+        );
     }
 }

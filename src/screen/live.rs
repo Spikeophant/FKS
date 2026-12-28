@@ -80,7 +80,10 @@ fn gifs(reply: &Page) -> Result<u8> {
     match reply[8..10] {
         // More do not fit in the first part of the table.
         [0, gifs @ 0..=9] => Ok(gifs.max(1)),
-        _ => Err(Error::other(format!("Unexpected list of GIFs {}. Nothing was changed", hex(reply)))),
+        _ => Err(Error::other(format!(
+            "Unexpected list of GIFs {}. Nothing was changed",
+            hex(reply)
+        ))),
     }
 }
 
@@ -94,14 +97,23 @@ fn write(panel: &mut impl Panel, at: usize, data: &[u8]) -> Result<()> {
 /// Segments of a digit: top, upper left, upper right, middle, lower left,
 /// lower right, bottom.
 const DIGITS: [u8; 10] = [
-    0b1110111, 0b0010010, 0b1011101, 0b1011011, 0b0111010, 0b1101011, 0b1101111, 0b1010010, 0b1111111, 0b1111011,
+    0b1110111, 0b0010010, 0b1011101, 0b1011011, 0b0111010, 0b1101011, 0b1101111, 0b1010010,
+    0b1111111, 0b1111011,
 ];
 
 /// A large number, a bar that grows, and the corners of the picture test.
 fn counter(size: Size, now: u16, last: u16) -> Vec<Rgb> {
     let (width, height) = (usize::from(size.width), usize::from(size.height));
-    let mut out: Vec<Rgb> =
-        corners(size).into_iter().map(|c| if c == [0x78, 0x50, 0xdc] { [0x1a, 0x1a, 0x2e] } else { c }).collect();
+    let mut out: Vec<Rgb> = corners(size)
+        .into_iter()
+        .map(|c| {
+            if c == [0x78, 0x50, 0xdc] {
+                [0x1a, 0x1a, 0x2e]
+            } else {
+                c
+            }
+        })
+        .collect();
     let mut fill = |x: usize, y: usize, wide: usize, high: usize, color: Rgb| {
         for row in out.chunks_exact_mut(width).skip(y).take(high) {
             row[x..x + wide].fill(color);
@@ -128,7 +140,13 @@ fn counter(size: Size, now: u16, last: u16) -> Vec<Rgb> {
     }
     let long = width - 40;
     fill(20, height / 2 + 80, long, 12, [0x36, 0x36, 0x4e]);
-    fill(20, height / 2 + 80, long * usize::from(now) / usize::from(last), 12, [0x78, 0x50, 0xdc]);
+    fill(
+        20,
+        height / 2 + 80,
+        long * usize::from(now) / usize::from(last),
+        12,
+        [0x78, 0x50, 0xdc],
+    );
     out
 }
 
@@ -136,7 +154,11 @@ fn counter(size: Size, now: u16, last: u16) -> Vec<Rgb> {
 fn count(size: Size) -> Result<Vec<Vec<u8>>> {
     let mut movie = Movie::new(size.width, size.height)
         .ok_or_else(|| Error::other(format!("GIFs cannot have the size {size:?}")))?;
-    let mut out = vec![movie.header(SECONDS * u16::from(PER_SECOND), PER_SECOND).to_vec()];
+    let mut out = vec![
+        movie
+            .header(SECONDS * u16::from(PER_SECOND), PER_SECOND)
+            .to_vec(),
+    ];
     for second in 1..=SECONDS {
         out.push(movie.frame(&counter(size, second, SECONDS)));
         out.extend((1..PER_SECOND).map(|_| movie.same()));
@@ -166,7 +188,9 @@ fn load(
             send(panel, "Erase", &Frame::erase_gifs(blocks))?;
             pause(erase_time(blocks));
         }
-        files.iter().try_for_each(|&(block, data)| write(panel, usize::from(block) * BLOCK, data))
+        files
+            .iter()
+            .try_for_each(|&(block, data)| write(panel, usize::from(block) * BLOCK, data))
     };
     let filled = fill();
     let began = clock();
@@ -180,7 +204,9 @@ fn load(
 /// should be no download page. Seen on a QK108.
 fn switch(panel: &mut impl Panel, (gifs, blocks): (u8, u8), shown: Spot) -> Result<()> {
     let listed = send(panel, "Begin", &Frame::begin()).and_then(|_| {
-        Frame::table(gifs, blocks, shown).iter().try_for_each(|frame| send(panel, "List", frame).map(|_| ()))
+        Frame::table(gifs, blocks, shown)
+            .iter()
+            .try_for_each(|frame| send(panel, "List", frame).map(|_| ()))
     });
     // Whatever happened, do not leave the screen waiting.
     let end = send(panel, "End", &Frame::end());
@@ -227,8 +253,19 @@ fn replace(
         return Err(Error::other("A page does not fit in its block"));
     }
     let gifs = gifs(&send(panel, "Read list", &Frame::read_table())?)?;
-    let at = |block, page: &Vec<u8>| Spot { block, bytes: page.len() };
-    load(panel, (gifs, 2), at(0, first), &[(0, first), (1, still)], now, clock, pause)?;
+    let at = |block, page: &Vec<u8>| Spot {
+        block,
+        bytes: page.len(),
+    };
+    load(
+        panel,
+        (gifs, 2),
+        at(0, first),
+        &[(0, first), (1, still)],
+        now,
+        clock,
+        pause,
+    )?;
     let look = Duration::from_secs(2);
     pause(look);
     for page in others {
@@ -256,8 +293,19 @@ fn alternate(
         return Err(Error::other("A page does not fit in its block"));
     }
     let room = (gifs(&send(panel, "Read list", &Frame::read_table())?)?, 2);
-    let spots = [0, 1].map(|block| Spot { block, bytes: pages[usize::from(block)].len() });
-    load(panel, room, spots[0], &[(0, &pages[0]), (1, &pages[1])], now, clock, pause)?;
+    let spots = [0, 1].map(|block| Spot {
+        block,
+        bytes: pages[usize::from(block)].len(),
+    });
+    load(
+        panel,
+        room,
+        spots[0],
+        &[(0, &pages[0]), (1, &pages[1])],
+        now,
+        clock,
+        pause,
+    )?;
     let mut longest = Duration::ZERO;
     for n in 1..=SWITCHES {
         // Short enough that the screen does not leave USB.
@@ -269,7 +317,10 @@ fn alternate(
     let reply = send(panel, "Read list", &Frame::read_table())?;
     let [wanted, ..] = Frame::table(room.0, room.1, spots[SWITCHES % 2]);
     if reply[8..] != wanted.bytes()[8..] {
-        return Err(Error::other(format!("The list of GIFs is not what was sent: {}", hex(&reply))));
+        return Err(Error::other(format!(
+            "The list of GIFs is not what was sent: {}",
+            hex(&reply)
+        )));
     }
     Ok(longest)
 }
@@ -293,7 +344,15 @@ fn play(
     };
     let gifs = gifs(&send(panel, "Read list", &Frame::read_table())?)?;
     let file = Spot { block: 0, bytes };
-    let began = load(panel, (gifs, blocks as u8), file, &[(0, start)], now, clock, pause)?;
+    let began = load(
+        panel,
+        (gifs, blocks as u8),
+        file,
+        &[(0, start)],
+        now,
+        clock,
+        pause,
+    )?;
     let (mut at, mut closest) = (start.len(), i64::MAX);
     for (n, piece) in rest.iter().enumerate() {
         pause((began + FRAME * n as u32).saturating_sub(clock()));
@@ -310,7 +369,12 @@ fn page(size: Size, number: u16, last: u16) -> Result<Vec<u8>> {
     let mut movie = Movie::new(size.width, size.height)
         .ok_or_else(|| Error::other(format!("GIFs cannot have the size {size:?}")))?;
     let start = movie.header(1, PER_SECOND).to_vec();
-    Ok([start, movie.frame(&counter(size, number, last)), movie.back()].concat())
+    Ok([
+        start,
+        movie.frame(&counter(size, number, last)),
+        movie.back(),
+    ]
+    .concat())
 }
 
 fn two_pages(size: Size) -> Result<[Vec<u8>; 2]> {
@@ -322,17 +386,35 @@ pub fn erase_test(out: &mut impl Out) -> Result<()> {
     on_screen(out, |panel, out| {
         let size = read_size(panel)?;
         let last = 2 + ERASES;
-        let pages = (1..=last).map(|number| page(size, number, last)).collect::<Result<Vec<_>>>()?;
-        let _ = writeln!(out, "Sending    two pages, then replacing the first {ERASES} times");
+        let pages = (1..=last)
+            .map(|number| page(size, number, last))
+            .collect::<Result<Vec<_>>>()?;
+        let _ = writeln!(
+            out,
+            "Sending    two pages, then replacing the first {ERASES} times"
+        );
         let start = std::time::Instant::now();
-        replace(panel, &pages, &Moment::now, &|| start.elapsed(), &std::thread::sleep)?;
-        let _ = writeln!(out, "Replaced   {ERASES} times, in {:.1} seconds overall", start.elapsed().as_secs_f32());
+        replace(
+            panel,
+            &pages,
+            &Moment::now,
+            &|| start.elapsed(),
+            &std::thread::sleep,
+        )?;
+        let _ = writeln!(
+            out,
+            "Replaced   {ERASES} times, in {:.1} seconds overall",
+            start.elapsed().as_secs_f32()
+        );
         Ok(())
     })
 }
 
 /// Opens the screen for one of the tests below.
-fn on_screen<O: Out>(out: &mut O, work: impl FnOnce(&mut via::Lcd, &mut O) -> Result<()>) -> Result<()> {
+fn on_screen<O: Out>(
+    out: &mut O,
+    work: impl FnOnce(&mut via::Lcd, &mut O) -> Result<()>,
+) -> Result<()> {
     Frame::clock(Moment::now()?)?;
     let keep = |v: &Value| {
         let path = crate::backup_path("if68")?;
@@ -342,21 +424,44 @@ fn on_screen<O: Out>(out: &mut O, work: impl FnOnce(&mut via::Lcd, &mut O) -> Re
     };
     let pause = std::thread::sleep;
     let connect = || via::Device::open(&IF68);
-    visit(connect, via::Lcd::open, &IF68, keep, &pause, out, |panel, out| {
-        work(panel, out).map_err(|e| {
-            Error::other(format!("{e}. If the screen hangs, unplug USB and switch the battery off for 10 seconds"))
-        })
-    })
+    visit(
+        connect,
+        via::Lcd::open,
+        &IF68,
+        keep,
+        &pause,
+        out,
+        |panel, out| {
+            work(panel, out).map_err(|e| {
+                Error::other(format!(
+                    "{e}. If the screen hangs, unplug USB and switch the battery off for 10 seconds"
+                ))
+            })
+        },
+    )
 }
 
 /// Replaces all GIFs with two pages and switches between them.
 pub fn switch_test(out: &mut impl Out) -> Result<()> {
     on_screen(out, |panel, out| {
         let pages = two_pages(read_size(panel)?)?;
-        let _ = writeln!(out, "Sending    two pages, then switching {SWITCHES} times, every 2 seconds");
+        let _ = writeln!(
+            out,
+            "Sending    two pages, then switching {SWITCHES} times, every 2 seconds"
+        );
         let start = std::time::Instant::now();
-        let longest = alternate(panel, &pages, &Moment::now, &|| start.elapsed(), &std::thread::sleep)?;
-        let _ = writeln!(out, "Switched   {SWITCHES} times, each in at most {} ms", longest.as_millis());
+        let longest = alternate(
+            panel,
+            &pages,
+            &Moment::now,
+            &|| start.elapsed(),
+            &std::thread::sleep,
+        )?;
+        let _ = writeln!(
+            out,
+            "Switched   {SWITCHES} times, each in at most {} ms",
+            longest.as_millis()
+        );
         let _ = writeln!(out, "Read back  the list of GIFs is as sent");
         Ok(())
     })
@@ -366,10 +471,22 @@ pub fn switch_test(out: &mut impl Out) -> Result<()> {
 pub fn live_test(out: &mut impl Out) -> Result<()> {
     on_screen(out, |panel, out| {
         let pieces = count(read_size(panel)?)?;
-        let _ = writeln!(out, "Sending    the start, then the rest while it plays, {SECONDS} seconds");
+        let _ = writeln!(
+            out,
+            "Sending    the start, then the rest while it plays, {SECONDS} seconds"
+        );
         let start = std::time::Instant::now();
-        let closest = play(panel, &pieces, &Moment::now, &|| start.elapsed(), &std::thread::sleep)?;
-        let _ = writeln!(out, "Sent       every frame at least {closest} ms before its time");
+        let closest = play(
+            panel,
+            &pieces,
+            &Moment::now,
+            &|| start.elapsed(),
+            &std::thread::sleep,
+        )?;
+        let _ = writeln!(
+            out,
+            "Sent       every frame at least {closest} ms before its time"
+        );
         if closest < 400 {
             let _ = writeln!(out, "That is too close. Some of it may have looked broken.");
         }
@@ -382,9 +499,19 @@ mod tests {
     use super::*;
     use std::cell::{Cell, RefCell};
 
-    const SIZE: Size = Size { width: 200, height: 480 };
-    const TIME: Moment =
-        Moment { year: 2026, month: 12, day: 24, weekday: 4, hour: 19, minute: 5, second: 38 };
+    const SIZE: Size = Size {
+        width: 200,
+        height: 480,
+    };
+    const TIME: Moment = Moment {
+        year: 2026,
+        month: 12,
+        day: 24,
+        weekday: 4,
+        hour: 19,
+        minute: 5,
+        second: 38,
+    };
 
     /// Made once, since it takes a while.
     fn pieces() -> &'static [Vec<u8>] {
@@ -411,8 +538,16 @@ mod tests {
             let page = *frame.bytes();
             self.time.set(self.time.get() + self.slow);
             self.sent.borrow_mut().push((self.time.get(), page));
-            let same = self.sent.borrow().iter().filter(|(_, p)| p[1] == page[1]).count();
-            if self.fails.is_some_and(|(command, after)| command == page[1] && same > after) {
+            let same = self
+                .sent
+                .borrow()
+                .iter()
+                .filter(|(_, p)| p[1] == page[1])
+                .count();
+            if self
+                .fails
+                .is_some_and(|(command, after)| command == page[1] && same > after)
+            {
                 return Err(Error::other("no answer"));
             }
             let mut reply = page;
@@ -430,13 +565,23 @@ mod tests {
     }
 
     fn fake() -> Fake {
-        Fake { slow: Duration::from_millis(3), list: [0, 3, 17], ..Fake::default() }
+        Fake {
+            slow: Duration::from_millis(3),
+            list: [0, 3, 17],
+            ..Fake::default()
+        }
     }
 
     fn run(fake: &Fake) -> Result<i64> {
         let pause = |time| fake.time.set(fake.time.get() + time);
         let mut panel = fake;
-        play(&mut panel, pieces(), &|| Ok(TIME), &|| fake.time.get(), &pause)
+        play(
+            &mut panel,
+            pieces(),
+            &|| Ok(TIME),
+            &|| fake.time.get(),
+            &pause,
+        )
     }
 
     fn commands(fake: &Fake) -> Vec<u8> {
@@ -446,10 +591,18 @@ mod tests {
     /// The flash at some moment.
     fn flash(fake: &Fake, until: Duration) -> Vec<u8> {
         let mut flash = vec![0xff; MOST_BLOCKS * BLOCK];
-        for (_, page) in fake.sent.borrow().iter().filter(|(at, page)| *at <= until && page[1] == 0x19) {
+        for (_, page) in fake
+            .sent
+            .borrow()
+            .iter()
+            .filter(|(at, page)| *at <= until && page[1] == 0x19)
+        {
             let at = usize::from(page[2]) | usize::from(page[3]) << 8 | usize::from(page[4]) << 16;
             let spot = &mut flash[at..at + usize::from(page[5])];
-            assert!(page[6..8] == [0, 0] && spot.iter().all(|&b| b == 0xff), "written twice");
+            assert!(
+                page[6..8] == [0, 0] && spot.iter().all(|&b| b == 0xff),
+                "written twice"
+            );
             spot.copy_from_slice(&page[8..8 + usize::from(page[5])]);
         }
         flash
@@ -461,7 +614,10 @@ mod tests {
         run(&fake).unwrap();
         let mut order = commands(&fake);
         order.dedup();
-        assert_eq!(order, [0x14, 0x15, 0x16, 0x18, 0x19, 0x1a, 0x10, 0x17, 0x11, 0x19]);
+        assert_eq!(
+            order,
+            [0x14, 0x15, 0x16, 0x18, 0x19, 0x1a, 0x10, 0x17, 0x11, 0x19]
+        );
         let bytes = pieces().concat().len();
         let [low, middle, high, _] = (bytes as u32).to_le_bytes();
         let blocks = bytes.div_ceil(BLOCK) as u8;
@@ -492,10 +648,23 @@ mod tests {
         assert!((0..200).all(|n| frames[n] == frames[n / 10 * 10]));
         assert!((1..20).all(|n| frames[n * 10] != frames[n * 10 - 1]) && frames[200] == frames[0]);
         // At any moment, all up to 3 frames ahead of the one showing is in flash.
-        let leave = fake.sent.borrow().iter().find(|(_, page)| page[1] == 0x1a).unwrap().0;
-                for shown in (0..200).step_by(7) {
-            let needed: usize = pieces().iter().take((shown + 4_usize).saturating_sub(AHEAD) + 1).map(Vec::len).sum();
-            assert!(flash(&fake, leave + FRAME * shown as u32)[..needed] == whole[..needed], "frame {shown}");
+        let leave = fake
+            .sent
+            .borrow()
+            .iter()
+            .find(|(_, page)| page[1] == 0x1a)
+            .unwrap()
+            .0;
+        for shown in (0..200).step_by(7) {
+            let needed: usize = pieces()
+                .iter()
+                .take((shown + 4_usize).saturating_sub(AHEAD) + 1)
+                .map(Vec::len)
+                .sum();
+            assert!(
+                flash(&fake, leave + FRAME * shown as u32)[..needed] == whole[..needed],
+                "frame {shown}"
+            );
         }
         // And it really is sent while it plays.
         assert!(end - leave > Duration::from_secs(18));
@@ -503,7 +672,10 @@ mod tests {
 
     #[test]
     fn a_slow_screen_is_noticed() {
-        let fake = Fake { slow: Duration::from_millis(12), ..fake() };
+        let fake = Fake {
+            slow: Duration::from_millis(12),
+            ..fake()
+        };
         assert!(run(&fake).unwrap() < 400);
     }
 
@@ -512,21 +684,41 @@ mod tests {
         // An odd list: nothing is changed.
         for list in [[1, 3, 17], [0, 10, 17], [0xff; 3]] {
             let fake = Fake { list, ..fake() };
-            assert!(run(&fake).unwrap_err().to_string().contains("Nothing was changed"));
+            assert!(
+                run(&fake)
+                    .unwrap_err()
+                    .to_string()
+                    .contains("Nothing was changed")
+            );
             assert_eq!(commands(&fake), [0x14]);
         }
         let after = [0x1a, 0x10, 0x17, 0x11, 0x11];
-        let refused = Fake { fails: Some((0x15, 1)), ..fake() };
+        let refused = Fake {
+            fails: Some((0x15, 1)),
+            ..fake()
+        };
         assert!(run(&refused).unwrap_err().to_string().contains("List"));
-        assert_eq!(commands(&refused), [&[0x14, 0x15, 0x15][..], &after].concat());
-        let erase = Fake { fails: Some((0x18, 0)), ..fake() };
+        assert_eq!(
+            commands(&refused),
+            [&[0x14, 0x15, 0x15][..], &after].concat()
+        );
+        let erase = Fake {
+            fails: Some((0x18, 0)),
+            ..fake()
+        };
         assert!(run(&erase).unwrap_err().to_string().contains("Erase"));
         assert!(commands(&erase).ends_with(&after) && !commands(&erase).contains(&0x19));
         // While it plays: no more is sent.
         let begun = pieces()[0].len().div_ceil(CHUNK);
-        let playing = Fake { fails: Some((0x19, begun + 5)), ..fake() };
+        let playing = Fake {
+            fails: Some((0x19, begun + 5)),
+            ..fake()
+        };
         assert!(run(&playing).unwrap_err().to_string().contains("GIF"));
-        assert_eq!(commands(&playing).iter().filter(|&&c| c == 0x19).count(), begun + 6);
+        assert_eq!(
+            commands(&playing).iter().filter(|&&c| c == 0x19).count(),
+            begun + 6
+        );
     }
 
     fn turn(fake: &Fake) -> Result<Duration> {
@@ -544,37 +736,63 @@ mod tests {
         let sent = commands(&fake);
         let mut start = sent.clone();
         start.dedup();
-        assert_eq!(start[..10], [0x14, 0x15, 0x16, 0x18, 0x19, 0x1a, 0x10, 0x17, 0x11, 0x10]);
+        assert_eq!(
+            start[..10],
+            [0x14, 0x15, 0x16, 0x18, 0x19, 0x1a, 0x10, 0x17, 0x11, 0x10]
+        );
         let one = [0x10, 0x15, 0x15, 0x15, 0x16, 0x11, 0x1a];
         assert!(sent.ends_with(&[&one.repeat(SWITCHES)[..], &[0x14]].concat()));
         assert_eq!(sent.iter().filter(|&&c| c == 0x18).count(), 1);
         // Each list points at the page that is to be shown, and both are whole.
         let whole = flash(&fake, fake.time.get());
         let mut numbers = vec![];
-        for (_, page) in fake.sent.borrow().iter().filter(|(_, p)| p[1] == 0x15 && p[2] == 0) {
+        for (_, page) in fake
+            .sent
+            .borrow()
+            .iter()
+            .filter(|(_, p)| p[1] == 0x15 && p[2] == 0)
+        {
             assert_eq!(page[8..11], [0, 3, 2]);
             let at = usize::from(page[11]) * BLOCK;
-            let bytes = usize::from(page[13]) | usize::from(page[14]) << 8 | usize::from(page[15]) << 16;
+            let bytes =
+                usize::from(page[13]) | usize::from(page[14]) << 8 | usize::from(page[15]) << 16;
             let (frames, used) = crate::qgif::tests::play(&whole[at..at + BLOCK]);
             assert!(used == bytes && frames.len() == 2 && frames[0] == frames[1]);
             numbers.push((page[11], frames[0].clone()));
         }
         // One list for the upload, then one per switch.
-        assert_eq!(numbers.iter().map(|n| n.0).collect::<Vec<_>>(), [0, 1, 0, 1, 0, 1, 0, 1]);
+        assert_eq!(
+            numbers.iter().map(|n| n.0).collect::<Vec<_>>(),
+            [0, 1, 0, 1, 0, 1, 0, 1]
+        );
         assert!(numbers[0].1 != numbers[1].1);
         // Never quiet for the 4 seconds after which a QK108 leaves USB.
         let sent = fake.sent.borrow();
-        assert!(sent.windows(2).all(|two| two[1].0 - two[0].0 < Duration::from_secs(3)));
+        assert!(
+            sent.windows(2)
+                .all(|two| two[1].0 - two[0].0 < Duration::from_secs(3))
+        );
     }
 
     #[test]
     fn a_failed_switch_ends_its_session_and_stops() {
         // The upload sends three parts, so this is the first switch.
-        let fake = Fake { fails: Some((0x15, 3)), ..fake() };
+        let fake = Fake {
+            fails: Some((0x15, 3)),
+            ..fake()
+        };
         assert!(turn(&fake).unwrap_err().to_string().contains("List"));
         assert!(commands(&fake).ends_with(&[0x11, 0x11, 0x10, 0x15, 0x11]));
-        let fake = Fake { forgets: true, ..self::fake() };
-        assert!(turn(&fake).unwrap_err().to_string().contains("not what was sent"));
+        let fake = Fake {
+            forgets: true,
+            ..self::fake()
+        };
+        assert!(
+            turn(&fake)
+                .unwrap_err()
+                .to_string()
+                .contains("not what was sent")
+        );
     }
 
     fn swap(fake: &Fake) -> Result<()> {
@@ -609,7 +827,9 @@ mod tests {
                     flash[..covered * BLOCK].fill(0xff);
                 }
                 0x19 => {
-                    let at = usize::from(page[2]) | usize::from(page[3]) << 8 | usize::from(page[4]) << 16;
+                    let at = usize::from(page[2])
+                        | usize::from(page[3]) << 8
+                        | usize::from(page[4]) << 16;
                     assert!(!loaded || (!session && at / BLOCK != showing));
                     let spot = &mut flash[at..at + usize::from(page[5])];
                     assert!(spot.iter().all(|&b| b == 0xff), "written twice");
@@ -624,22 +844,37 @@ mod tests {
             }
         }
         assert_eq!(erases, ERASES);
-        let wanted = [1, 2, 3, 2, 4, 2, 5].map(|n| crate::qgif::tests::play(&page(SIZE, n, 5).unwrap()).0[0].clone());
+        let wanted = [1, 2, 3, 2, 4, 2, 5]
+            .map(|n| crate::qgif::tests::play(&page(SIZE, n, 5).unwrap()).0[0].clone());
         assert!(seen == wanted);
         let sent = fake.sent.borrow();
-        assert!(sent.windows(2).all(|two| two[1].0 - two[0].0 < Duration::from_secs(3)));
+        assert!(
+            sent.windows(2)
+                .all(|two| two[1].0 - two[0].0 < Duration::from_secs(3))
+        );
     }
 
     #[test]
     fn a_failed_erase_ends_its_session_and_writes_nothing() {
         // The first erase is that of the upload.
-        let fake = Fake { fails: Some((0x18, 1)), ..fake() };
+        let fake = Fake {
+            fails: Some((0x18, 1)),
+            ..fake()
+        };
         assert!(swap(&fake).unwrap_err().to_string().contains("Erase"));
         assert!(commands(&fake).ends_with(&[0x16, 0x18, 0x11]));
         // Never what is showing, whatever is asked for.
         for blocks in [0, 2, 200] {
             let fake = self::fake();
-            assert!(clear(&mut &fake, (3, blocks), Spot { block: 1, bytes: 9 }, &|_| ()).is_err());
+            assert!(
+                clear(
+                    &mut &fake,
+                    (3, blocks),
+                    Spot { block: 1, bytes: 9 },
+                    &|_| ()
+                )
+                .is_err()
+            );
             assert!(commands(&fake).is_empty());
         }
     }
@@ -649,7 +884,14 @@ mod tests {
         let frame = Frame::erase_gifs(3);
         let mut reply = *frame.bytes();
         reply[7] = 0x0f;
-        assert!(frame.answer(&reply).unwrap().unwrap_err().to_string().contains("refused"));
+        assert!(
+            frame
+                .answer(&reply)
+                .unwrap()
+                .unwrap_err()
+                .to_string()
+                .contains("refused")
+        );
     }
 
     #[test]
@@ -659,6 +901,9 @@ mod tests {
         reply[9] = 9;
         assert_eq!(gifs(&reply).unwrap(), 9);
         // The largest list stays inside its report.
-        assert_eq!(Frame::table(9, 4, Spot { block: 0, bytes: 5 })[0].bytes()[51..], [0, 0, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0][..]);
+        assert_eq!(
+            Frame::table(9, 4, Spot { block: 0, bytes: 5 })[0].bytes()[51..],
+            [0, 0, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0][..]
+        );
     }
 }

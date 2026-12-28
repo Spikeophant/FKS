@@ -2,13 +2,17 @@
 //! asked what is there, so this shows what this computer stored last.
 use crate::writer::Order;
 use crate::{App, CYAN, EDGE, ERROR, MUTED, Message, ORCHID, PANEL, PURPLE, TEXT};
-use crate::{board, card, chip_button, face, heading, hint, keyboard, lighting, note, plain, primary, swatch};
+use crate::{
+    board, card, chip_button, face, heading, hint, keyboard, lighting, note, plain, primary, swatch,
+};
 use gk68::decode::{binding, position};
 use gk68::semitek::keys::{Key, rows, themed};
 use gk68::semitek::layer::{Does, Keys, Layer, Memory, can_change, choices};
 use gk68::semitek::remap::Change;
 use gk68::semitek::{Device, counts, identify};
-use iced::widget::{button, column, combo_box, container, row, scrollable, space, text, text_input};
+use iced::widget::{
+    button, column, combo_box, container, row, scrollable, space, text, text_input,
+};
 use iced::{Center, Color, Element, Fill, Size};
 use serde_json::json;
 use std::path::Path;
@@ -49,7 +53,10 @@ pub fn read() -> Result<Box<State>, String> {
         let mut dev = Device::open()?;
         identify(&mut dev)?;
         let counts = counts::read(&mut dev)?;
-        Ok(Box::new(State { counts, known: Memory::here()?.layer() }))
+        Ok(Box::new(State {
+            counts,
+            known: Memory::here()?.layer(),
+        }))
     };
     read().map_err(|e: std::io::Error| e.to_string())
 }
@@ -95,29 +102,47 @@ fn files(dir: Option<&Path>) -> Vec<File> {
         gk68::Result::Ok(layer)
     };
     let example = parse(include_bytes!("../../layers/gk64-example.json"));
-    let mut out = vec![example.map(|layer| ("Example".into(), layer)).map_err(|e| e.to_string())];
-    let entries = dir.and_then(|dir| std::fs::read_dir(dir).ok()).into_iter().flatten();
+    let mut out = vec![
+        example
+            .map(|layer| ("Example".into(), layer))
+            .map_err(|e| e.to_string()),
+    ];
+    let entries = dir
+        .and_then(|dir| std::fs::read_dir(dir).ok())
+        .into_iter()
+        .flatten();
     let mut paths: Vec<_> = entries.flatten().map(|entry| entry.path()).collect();
     paths.retain(|path| path.extension().is_some_and(|ext| ext == "json"));
     paths.sort();
     out.extend(paths.into_iter().map(|path| {
-        let name = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+        let name = path
+            .file_stem()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned();
         let layer = std::fs::read(&path).and_then(|bytes| parse(&bytes));
-        layer.map(|layer| (name, layer)).map_err(|e| format!("{}: {e}", path.display()))
+        layer
+            .map(|layer| (name, layer))
+            .map_err(|e| format!("{}: {e}", path.display()))
     }));
     out
 }
 
 fn offered(layer: &Layer) -> combo_box::State<Action> {
     let macros = layer.macros.keys().map(|name| Does::Macro(name.clone()));
-    let all = macros.chain(choices().map(Does::Action)).map(|does| Action(Some(does)));
+    let all = macros
+        .chain(choices().map(Does::Action))
+        .map(|does| Action(Some(does)));
     combo_box::State::new(std::iter::once(Action(None)).chain(all).collect())
 }
 
 impl Edits {
     /// The layer files that could be read.
     pub fn layers(&self) -> impl Iterator<Item = (&str, &Layer)> {
-        self.files.iter().flatten().map(|(name, layer)| (name.as_str(), layer))
+        self.files
+            .iter()
+            .flatten()
+            .map(|(name, layer)| (name.as_str(), layer))
     }
 
     pub fn new(dir: Option<&Path>) -> Self {
@@ -144,7 +169,10 @@ impl Edits {
     }
 
     fn layer(&self, state: &State) -> Layer {
-        self.draft.clone().or_else(|| state.known.clone()).unwrap_or_default()
+        self.draft
+            .clone()
+            .or_else(|| state.known.clone())
+            .unwrap_or_default()
     }
 
     fn map<'a>(&self, layer: &'a mut Layer) -> Option<&'a mut Keys> {
@@ -215,7 +243,9 @@ pub fn update(app: &mut App, edit: Edit) -> Option<Order> {
         }
         Edit::Apply => {
             let draft = edits.draft.clone()?;
-            return Change::of(&draft).is_ok().then_some(Order::Gk64Layer(draft));
+            return Change::of(&draft)
+                .is_ok()
+                .then_some(Order::Gk64Layer(draft));
         }
         Edit::Reset => {
             edits.draft = None;
@@ -225,7 +255,9 @@ pub fn update(app: &mut App, edit: Edit) -> Option<Order> {
         Edit::Empty => layer = Layer::default(),
         Edit::Load(n) => layer = edits.files.get(n)?.as_ref().ok()?.1.clone(),
         Edit::Assign(Action(does)) => {
-            let slot = edits.selected.filter(|&slot| can_change(slot, edits.tab == Tab::Combos))?;
+            let slot = edits
+                .selected
+                .filter(|&slot| can_change(slot, edits.tab == Tab::Combos))?;
             let map = edits.map(&mut layer)?;
             match does {
                 Some(does) => _ = map.insert(slot, does),
@@ -240,7 +272,10 @@ pub fn update(app: &mut App, edit: Edit) -> Option<Order> {
                 json!({ "type": edits.text.replace("\\n", "\n") })
             };
             // Alone, so that nothing else is to blame.
-            let alone = Layer { macros: [(name.into(), what.clone())].into(), ..Layer::default() };
+            let alone = Layer {
+                macros: [(name.into(), what.clone())].into(),
+                ..Layer::default()
+            };
             if let Err(e) = Change::of(&alone) {
                 edits.error = Some(e.to_string());
                 return None;
@@ -278,15 +313,31 @@ struct Look {
 fn keys_with<'a>(room: Size, look: impl Fn(&Key) -> Look) -> Element<'a, Message> {
     let rows = rows();
     let unit = board::KEY + board::GAP;
-    let longest = rows.iter().map(|row| row.iter().map(|key| key.width).sum::<f32>() * unit - board::GAP);
+    let longest = rows
+        .iter()
+        .map(|row| row.iter().map(|key| key.width).sum::<f32>() * unit - board::GAP);
     let scale = board::scale(room, longest.fold(0.0, f32::max), rows.len());
     let unit = unit * scale;
     let gap = board::GAP * scale;
     let lines = rows.into_iter().map(|line| {
         let caps = line.into_iter().map(|key| {
-            let Look { label, below, ink, fill, edge, press } = look(&key);
-            let below = below.map(|words| text(words).size(board::letters(scale) * 0.85).color(ink));
-            let words = column![text(board::short(&label)).size(board::letters(scale)).color(ink)].push(below).align_x(Center);
+            let Look {
+                label,
+                below,
+                ink,
+                fill,
+                edge,
+                press,
+            } = look(&key);
+            let below =
+                below.map(|words| text(words).size(board::letters(scale) * 0.85).color(ink));
+            let words = column![
+                text(board::short(&label))
+                    .size(board::letters(scale))
+                    .color(ink)
+            ]
+            .push(below)
+            .align_x(Center);
             button(container(words).center(Fill))
                 .padding(1)
                 .width(key.width * unit - gap)
@@ -308,14 +359,17 @@ pub fn view(app: &App, room: Size) -> Element<'_, Message> {
         Status::Reading => return note("Reading. Nothing is written.", MUTED),
         Status::Failed(e) => {
             return note(
-                format!("{e}\n\nPlug the keyboard in by USB, close other configurators, then read again."),
+                format!(
+                    "{e}\n\nPlug the keyboard in by USB, close other configurators, then read again."
+                ),
                 ERROR,
             );
         }
         Status::Ready(state) => state,
     };
     let edits = &app.gk64_edits;
-    let tabs = TABS.map(|(name, tab)| chip_button(name, tab == edits.tab, Message::Gk64(Edit::Show(tab))));
+    let tabs =
+        TABS.map(|(name, tab)| chip_button(name, tab == edits.tab, Message::Gk64(Edit::Show(tab))));
     let layer = edits.layer(state);
     let page = match edits.tab {
         Tab::Keys | Tab::Combos => keys(edits, state, &layer, room),
@@ -329,7 +383,13 @@ pub fn view(app: &App, room: Size) -> Element<'_, Message> {
 
 fn keys<'a>(edits: &'a Edits, state: &State, layer: &Layer, room: Size) -> Element<'a, Message> {
     let combos = edits.tab == Tab::Combos;
-    let pick = |layer: &Layer| if combos { layer.combos.clone() } else { layer.keys.clone() };
+    let pick = |layer: &Layer| {
+        if combos {
+            layer.combos.clone()
+        } else {
+            layer.keys.clone()
+        }
+    };
     let (now, known) = (pick(layer), state.known.as_ref().map(pick));
     let keyboard = keys_with(room, |key| {
         let does = now.get(&key.slot);
@@ -351,9 +411,20 @@ fn keys<'a>(edits: &'a Edits, state: &State, layer: &Layer, room: Size) -> Eleme
         };
         let idle = !can_change(key.slot, combos) || (combos && does.is_none());
         let press = Some(Message::Gk64(Edit::Select(key.slot)));
-        Look { label, below: None, ink: if idle { MUTED } else { TEXT }, fill: PANEL, edge, press }
+        Look {
+            label,
+            below: None,
+            ink: if idle { MUTED } else { TEXT },
+            fill: PANEL,
+            edge,
+            press,
+        }
     });
-    let legend = row![swatch(CYAN, "Your own"), swatch(ORCHID, "Planned"), swatch(MUTED, "Protected or built-in")];
+    let legend = row![
+        swatch(CYAN, "Your own"),
+        swatch(ORCHID, "Planned"),
+        swatch(MUTED, "Protected or built-in")
+    ];
     column![
         keyboard,
         legend.spacing(20),
@@ -365,23 +436,36 @@ fn keys<'a>(edits: &'a Edits, state: &State, layer: &Layer, room: Size) -> Eleme
 
 fn key<'a>(edits: &'a Edits, now: &Keys, combos: bool) -> Element<'a, Message> {
     let Some(slot) = edits.selected else {
-        return card(column![heading("Key"), hint("Click a key to change what it does on layer 3.")]);
+        return card(column![
+            heading("Key"),
+            hint("Click a key to change what it does on layer 3.")
+        ]);
     };
     let name = position(slot);
     let out = column![heading(if combos { format!("Fn + {name}") } else { name })];
     if !can_change(slot, combos) {
-        return card(out.push(hint("Protected, so you can always fix the keyboard and leave layer 3.")));
+        return card(out.push(hint(
+            "Protected, so you can always fix the keyboard and leave layer 3.",
+        )));
     }
     let current = Action(now.get(&slot).cloned());
     let assign = |action| Message::Gk64(Edit::Assign(action));
-    let back = current.0.is_some().then(|| plain("Back to built-in", Some(assign(Action(None)))));
+    let back = current
+        .0
+        .is_some()
+        .then(|| plain("Back to built-in", Some(assign(Action(None)))));
     let hidden = hint("What Fn does with this key from the factory is not known to this window.");
     card(
         out.push((combos && current.0.is_none()).then_some(hidden))
             .push(
-                combo_box(&edits.actions, "Search for an action", Some(&current), assign)
-                    .size(14.0)
-                    .width(Fill),
+                combo_box(
+                    &edits.actions,
+                    "Search for an action",
+                    Some(&current),
+                    assign,
+                )
+                .size(14.0)
+                .width(Fill),
             )
             .push(back),
     )
@@ -423,7 +507,9 @@ fn plan<'a>(edits: &'a Edits, state: &State) -> Element<'a, Message> {
     }
     card(
         out.push(row(load).spacing(8).wrap().vertical_spacing(8))
-            .push(hint("Your own layers go in ~/.config/gk68/layers. Restart to load new ones.")),
+            .push(hint(
+                "Your own layers go in ~/.config/gk68/layers. Restart to load new ones.",
+            )),
     )
 }
 
@@ -435,7 +521,9 @@ fn macros<'a>(edits: &'a Edits, state: &State, layer: &Layer) -> Element<'a, Mes
     for (name, what) in &layer.macros {
         // Not what it types, since someone may be looking.
         let size = match (&what["type"], &what["press"]) {
-            (serde_json::Value::String(typed), _) => format!("types {} characters", typed.chars().count()),
+            (serde_json::Value::String(typed), _) => {
+                format!("types {} characters", typed.chars().count())
+            }
             (_, serde_json::Value::Array(steps)) => format!("presses {} in a row", steps.len()),
             _ => String::new(),
         };
@@ -449,14 +537,23 @@ fn macros<'a>(edits: &'a Edits, state: &State, layer: &Layer) -> Element<'a, Mes
             .align_y(Center),
         );
     }
-    let kind = |label, on| chip_button(label, edits.presses == on, Message::Gk64(Edit::Presses(on)));
+    let kind =
+        |label, on| chip_button(label, edits.presses == on, Message::Gk64(Edit::Presses(on)));
     let (example, help) = if edits.presses {
-        ("lctrl+a, lctrl+c", "Keys with their modifiers, separated by commas.")
+        (
+            "lctrl+a, lctrl+c",
+            "Keys with their modifiers, separated by commas.",
+        )
     } else {
-        ("What it types", "Up to 31 characters of a US keyboard. \\n is Enter. Do not store passwords.")
+        (
+            "What it types",
+            "Up to 31 characters of a US keyboard. \\n is Enter. Do not store passwords.",
+        )
     };
     let field = |hint, value, change: fn(String) -> Edit| {
-        text_input(hint, value).size(14).on_input(move |typed| Message::Gk64(change(typed)))
+        text_input(hint, value)
+            .size(14)
+            .on_input(move |typed| Message::Gk64(change(typed)))
     };
     let new = card(
         column![
@@ -470,21 +567,36 @@ fn macros<'a>(edits: &'a Edits, state: &State, layer: &Layer) -> Element<'a, Mes
         .push(plain("Add macro", Some(Message::Gk64(Edit::AddMacro))))
         .push(hint("Then pick it for a key on the Keys or Fn combos tab.")),
     );
-    row![column![card(list), new].spacing(16), plan(edits, state)].spacing(16).into()
+    row![column![card(list), new].spacing(16), plan(edits, state)]
+        .spacing(16)
+        .into()
 }
 
 fn lights(app: &App, room: Size) -> Element<'_, Message> {
     let picked = app.gk64_edits.theme;
     let theme = picked.and_then(|n| app.themes.get(n)?.as_ref().ok());
     let keyboard = keys_with(room, |key| {
-        let color = theme.and_then(|theme| theme.color(key.slot)).map(lighting::screen);
+        let color = theme
+            .and_then(|theme| theme.color(key.slot))
+            .map(lighting::screen);
         let edge = color.map_or((EDGE, 1.0), |color| (color, 1.5));
-        Look { label: position(key.slot), below: None, ink: color.unwrap_or(MUTED), fill: PANEL, edge, press: None }
+        Look {
+            label: position(key.slot),
+            below: None,
+            ink: color.unwrap_or(MUTED),
+            fill: PANEL,
+            edge,
+            press: None,
+        }
     });
     let mut out = column![heading("Themes")];
     for (n, theme) in app.themes.iter().enumerate() {
         out = out.push(match theme {
-            Ok(theme) => chip_button(theme.name(), picked == Some(n), Message::Gk64(Edit::Theme(n))),
+            Ok(theme) => chip_button(
+                theme.name(),
+                picked == Some(n),
+                Message::Gk64(Edit::Theme(n)),
+            ),
             Err(e) => text(e).size(13).color(ERROR).into(),
         });
     }
@@ -514,8 +626,11 @@ fn short_count(n: u32) -> String {
 }
 
 fn wear<'a>(state: &State, room: Size) -> Element<'a, Message> {
-    let mut all: Vec<_> =
-        rows().iter().flatten().map(|key| (state.counts[key.number], position(key.slot))).collect();
+    let mut all: Vec<_> = rows()
+        .iter()
+        .flatten()
+        .map(|key| (state.counts[key.number], position(key.slot)))
+        .collect();
     all.sort_by(|a, b| b.0.cmp(&a.0));
     let most = all[0].0.max(1);
     let keyboard = keys_with(room, |key| {
@@ -523,10 +638,25 @@ fn wear<'a>(state: &State, room: Size) -> Element<'a, Message> {
         // Evens out, or only Space would stand out.
         let much = (count as f32 / most as f32).sqrt();
         let mix = |from: f32, to: f32| from + (to - from) * much;
-        let fill = Color::from_rgb(mix(PANEL.r, PURPLE.r), mix(PANEL.g, PURPLE.g), mix(PANEL.b, PURPLE.b));
+        let fill = Color::from_rgb(
+            mix(PANEL.r, PURPLE.r),
+            mix(PANEL.g, PURPLE.g),
+            mix(PANEL.b, PURPLE.b),
+        );
         let ink = if count == 0 { MUTED } else { TEXT };
-        let edge = if count == most { (ORCHID, 2.0) } else { (EDGE, 1.0) };
-        Look { label: position(key.slot), below: Some(short_count(count)), ink, fill, edge, press: None }
+        let edge = if count == most {
+            (ORCHID, 2.0)
+        } else {
+            (EDGE, 1.0)
+        };
+        Look {
+            label: position(key.slot),
+            below: Some(short_count(count)),
+            ink,
+            fill,
+            edge,
+            press: None,
+        }
     });
     let total: u64 = all.iter().map(|key| u64::from(key.0)).sum();
     let share = |n: u32| 100.0 * f64::from(n) / total.max(1) as f64;
@@ -542,7 +672,12 @@ fn wear<'a>(state: &State, room: Size) -> Element<'a, Message> {
         );
     }
     let about = hint("The keyboard counts these itself. They are read here and not saved or sent.");
-    column![keyboard, card(out.push(space::vertical().height(4)).push(about))].spacing(14).into()
+    column![
+        keyboard,
+        card(out.push(space::vertical().height(4)).push(about))
+    ]
+    .spacing(14)
+    .into()
 }
 
 #[cfg(test)]
