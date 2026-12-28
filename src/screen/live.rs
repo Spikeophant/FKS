@@ -425,7 +425,7 @@ fn on_screen<O: Out>(
     let keep = |v: &Value| {
         let path = crate::backup_path("if68")?;
         crate::save(&path, v)?;
-        eprintln!("Restore with  gk68 if68-restore {path}");
+        eprintln!("Restore with  fksctl if68-restore {path}");
         Ok(())
     };
     let pause = std::thread::sleep;

@@ -1,9 +1,11 @@
 # Contributor and agent instructions
 
-The app changes settings. The CLI only reads, tests and goes back to backups, so do not add
-setters to it. Keep gk68.py as an independent Python hidapi reference.
-Read PROTOCOL.md before changing transport or interpreting any field. Update it
-with evidence, distinguishing vendor code from actual wired observations.
+The app is called FKS, Flabbergasting Keyboard Setup: `fks` is the app and `fksctl` the
+CLI. In names of files and locks, gk68 means the Skyloong keyboard. The app changes
+settings. The CLI only reads, tests and goes back to backups, so do not add setters to it.
+Keep gk68.py as an independent Python hidapi reference. Read PROTOCOL.md before changing
+transport or interpreting any field. Update it with evidence, distinguishing vendor code
+from actual wired observations.
 
 See [README.md](README.md) for supported hardware and [HANDOFF.md](HANDOFF.md)
 for the test record. Standing approvals below govern development. Check the

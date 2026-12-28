@@ -3,7 +3,7 @@
 use crate::writer::Order;
 use crate::{App, BG, EDGE, ERROR, Keyboard, LILAC, MUTED, Message, ORCHID};
 use crate::{card, heading, hint, panel, plain, primary};
-use gk68::access;
+use fks::access;
 use iced::widget::{center, column, container, opaque, row, text};
 use iced::{Color, Element, Fill, Font, Task, clipboard};
 use std::path::PathBuf;
@@ -30,12 +30,12 @@ pub enum Setup {
     Done,
 }
 
-fn usb(keyboard: Keyboard) -> &'static gk68::Usb {
+fn usb(keyboard: Keyboard) -> &'static fks::Usb {
     match keyboard {
-        Keyboard::Gk68 => &gk68::GK68,
-        Keyboard::Gk64 => &gk68::semitek::SEMITEK,
-        Keyboard::If68 => &gk68::if68::IF68.usb,
-        Keyboard::Ut472 => &gk68::ut472::UT472.usb,
+        Keyboard::Gk68 => &fks::GK68,
+        Keyboard::Gk64 => &fks::semitek::SEMITEK,
+        Keyboard::If68 => &fks::if68::IF68.usb,
+        Keyboard::Ut472 => &fks::ut472::UT472.usb,
     }
 }
 
@@ -53,7 +53,7 @@ pub fn untested(plugged: &[Keyboard]) -> Vec<Keyboard> {
     plugged
         .iter()
         .copied()
-        .filter(|&keyboard| gk68::boards::only_read(usb(keyboard)))
+        .filter(|&keyboard| fks::boards::only_read(usb(keyboard)))
         .collect()
 }
 
@@ -65,7 +65,7 @@ fn accepted_file(keyboard: Keyboard) -> std::io::Result<PathBuf> {
         Keyboard::Gk64 => "gk64",
         Keyboard::Ut472 => "ut472",
     };
-    Ok(gk68::state_dir()?.join(format!("changes-accepted-{name}")))
+    Ok(fks::state_dir()?.join(format!("changes-accepted-{name}")))
 }
 
 pub fn accepted() -> Vec<Keyboard> {

@@ -337,7 +337,7 @@ mod tests {
     impl Tree {
         fn new(name: &str) -> Self {
             let tree = Self(
-                std::env::temp_dir().join(format!("gk68-report-{name}-{}", std::process::id())),
+                std::env::temp_dir().join(format!("fks-report-{name}-{}", std::process::id())),
             );
             fs::create_dir_all(&tree.0).unwrap();
             tree

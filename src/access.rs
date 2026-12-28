@@ -7,7 +7,7 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 
 /// Before 73-seat-late.rules, which acts on the tag.
-pub const PATH: &str = "/etc/udev/rules.d/70-gk68-keyboards.rules";
+pub const PATH: &str = "/etc/udev/rules.d/70-fks-keyboards.rules";
 
 /// Every interface that the app opens.
 pub(crate) const ALL: [&Usb; 5] = [
@@ -68,18 +68,18 @@ pub fn rules(owner: Option<u32>) -> String {
         Some(uid) => format!("OWNER=\"{uid}\", MODE=\"0600\""),
     };
     let mut out = String::from(
-        "# Access to the keyboards that gk68 supports.\n\
-         ACTION==\"remove\", GOTO=\"gk68_end\"\n\
-         SUBSYSTEM!=\"hidraw\", GOTO=\"gk68_end\"\n\
-         ATTRS{bInterfaceNumber}==\"?*\", ENV{.GK68_INTERFACE}=\"$attr{bInterfaceNumber}\"\n",
+        "# Access to the keyboards that FKS supports.\n\
+         ACTION==\"remove\", GOTO=\"fks_end\"\n\
+         SUBSYSTEM!=\"hidraw\", GOTO=\"fks_end\"\n\
+         ATTRS{bInterfaceNumber}==\"?*\", ENV{.FKS_INTERFACE}=\"$attr{bInterfaceNumber}\"\n",
     );
     for (usb, version) in versions() {
         out += &format!(
-            "ENV{{.GK68_INTERFACE}}==\"{}\", ATTRS{{idVendor}}==\"{}\", ATTRS{{idProduct}}==\"{}\", ATTRS{{product}}==\"{}\", {grant}\n",
+            "ENV{{.FKS_INTERFACE}}==\"{}\", ATTRS{{idVendor}}==\"{}\", ATTRS{{idProduct}}==\"{}\", ATTRS{{product}}==\"{}\", {grant}\n",
             usb.interface, version.vendor, version.id, version.product
         );
     }
-    out + "LABEL=\"gk68_end\"\n"
+    out + "LABEL=\"fks_end\"\n"
 }
 
 pub(crate) fn uid() -> u32 {
@@ -92,9 +92,10 @@ fn ours() -> String {
     rules((!by_seat()).then(uid))
 }
 
-/// Gets the rules and the folder for them. The new file replaces an old one at once.
-const SCRIPT: &str = "set -e; umask 022; mkdir -p \"$2\"; new=\"$2/.gk68-keyboards.new\"; \
-    printf %s \"$1\" > \"$new\"; mv -f \"$new\" \"$2/70-gk68-keyboards.rules\"; \
+/// Gets the rules and the folder for them. The new file replaces an old one at once, also
+/// the one from when this app was called gk68.
+const SCRIPT: &str = "set -e; umask 022; mkdir -p \"$2\"; new=\"$2/.fks-keyboards.new\"; \
+    printf %s \"$1\" > \"$new\"; mv -f \"$new\" \"$2/70-fks-keyboards.rules\"; rm -f \"$2/70-gk68-keyboards.rules\"; \
     udevadm control --reload; udevadm trigger --action=change --subsystem-match=hidraw; udevadm settle --timeout=10 || true";
 
 /// Installs the rules. The desktop asks for the password, which this never sees.
@@ -150,7 +151,7 @@ mod tests {
 
     #[test]
     fn the_file_for_packages_is_current() {
-        assert_eq!(include_str!("../70-gk68-keyboards.rules"), rules(None));
+        assert_eq!(include_str!("../70-fks-keyboards.rules"), rules(None));
     }
 
     #[test]
@@ -163,7 +164,7 @@ mod tests {
         assert_eq!(granting.len(), versions().len());
         for line in granting {
             for key in [
-                ".GK68_INTERFACE}==\"0",
+                ".FKS_INTERFACE}==\"0",
                 "idVendor}==\"",
                 "idProduct}==\"",
                 "product}==\"",
@@ -178,7 +179,7 @@ mod tests {
 
     #[test]
     fn only_a_refusal_counts_as_locked() {
-        let dir = std::env::temp_dir().join(format!("gk68-access-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("fks-access-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         let file = dir.join("hidraw");
         assert!(!denied(&file), "it is not there");
@@ -192,7 +193,7 @@ mod tests {
 
     #[test]
     fn the_script_replaces_the_file_and_reloads() {
-        let dir = std::env::temp_dir().join(format!("gk68-rules-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("fks-rules-{}", std::process::id()));
         let (bin, to) = (dir.join("bin"), dir.join("new/rules.d"));
         fs::create_dir_all(&bin).unwrap();
         let fake = bin.join("udevadm");
@@ -217,12 +218,17 @@ mod tests {
                 .unwrap()
                 .success()
         };
+        // From when the app had another name. Others in the folder are not ours.
+        fs::create_dir_all(&to).unwrap();
+        fs::write(to.join("70-gk68-keyboards.rules"), "old").unwrap();
+        fs::write(to.join("70-other.rules"), "other").unwrap();
         assert!(run(true) && run(true));
         assert_eq!(
-            fs::read_to_string(to.join("70-gk68-keyboards.rules")).unwrap(),
+            fs::read_to_string(to.join("70-fks-keyboards.rules")).unwrap(),
             rules(None)
         );
-        assert_eq!(fs::read_dir(&to).unwrap().count(), 1);
+        assert!(to.join("70-other.rules").exists());
+        assert_eq!(fs::read_dir(&to).unwrap().count(), 2);
         assert_eq!(
             fs::read_to_string(dir.join("log")).unwrap(),
             "control\ntrigger\nsettle\n".repeat(2)

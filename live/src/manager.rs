@@ -216,7 +216,7 @@ mod tests {
         live.apply(wish(None));
         assert_eq!([next(), next()], [Status::Stopping, Status::Off]);
         let theme = serde_json::from_str(include_str!("../../themes/cyberpastel.json")).unwrap();
-        let theme = Box::new(gk68::theme::Theme::parse(&theme).unwrap());
+        let theme = Box::new(fks::theme::Theme::parse(&theme).unwrap());
         live.apply(wish(Some(Job::Lights {
             theme,
             keys: None,

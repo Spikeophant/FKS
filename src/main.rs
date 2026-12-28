@@ -1,9 +1,9 @@
 //! Command line. The work is in the library.
-use gk68::if68::IF68;
-use gk68::snapshot::capture;
-use gk68::ut472::UT472;
-use gk68::{Device, Result, backup_path, discover, dynamic_light, hex, identity, load, save};
-use gk68::{
+use fks::if68::IF68;
+use fks::snapshot::capture;
+use fks::ut472::UT472;
+use fks::{Device, Result, backup_path, discover, dynamic_light, hex, identity, load, save};
+use fks::{
     boards, chatter, decode, diff, keymap, live, live_debounce, live_keymap, live_macro,
     live_options, live_profile, live_switch, live_theme, live_via, rgb, screen, semitek, snapshot,
     theme, via,
@@ -21,7 +21,7 @@ unsafe extern "C" {
 }
 
 const USAGE: &str = "\
-Usage: gk68 COMMAND. To change settings, use the app, gk68-gui.
+Usage: fksctl COMMAND. To change settings, use the app, fks.
 
 Look, changes nothing:
   scan | identity | dynamic-light | chatter [SECONDS] | snapshot NEW_FILE
@@ -94,18 +94,24 @@ fn run() -> Result<()> {
         boards::allow_untested();
     }
 
+    if let [cmd] = args.as_slice()
+        && ["help", "--help", "-h"].contains(&cmd.as_str())
+    {
+        println!("{USAGE}");
+        return Ok(());
+    }
+    fks::move_old_folders()?;
     match args.as_slice() {
-        [cmd] if ["help", "--help", "-h"].contains(&cmd.as_str()) => println!("{USAGE}"),
         [cmd] if cmd == "scan" => {
             let (node, _) = discover()?;
-            println!("GK68 interface {} {node}", gk68::GK68.interface);
+            println!("GK68 interface {} {node}", fks::GK68.interface);
         }
         [cmd, flag] if cmd == "if68-test" && flag == "--write" => {
             let path = backup_path("if68")?;
             let mut dev = via::Device::open(&IF68)?;
             let keep = |v: &Value| {
                 save(&path, v)?;
-                println!("Undo with  gk68 if68-restore {path}");
+                println!("Undo with  fksctl if68-restore {path}");
                 Ok(())
             };
             live_via::test(&mut dev, &IF68, keep, std::thread::sleep, &mut io::stdout())?;
@@ -147,7 +153,7 @@ fn run() -> Result<()> {
             ignore_signals();
             let keep = |v: &Value| {
                 save(&path, v)?;
-                println!("Undo with  gk68 ut472-restore {path}");
+                println!("Undo with  fksctl ut472-restore {path}");
                 Ok(())
             };
             live_via::test(
@@ -277,7 +283,7 @@ fn run() -> Result<()> {
             let slot = match rest {
                 [flag, slot] if flag == "--slot" => theme::parse_slot(slot)?,
                 [] => 4,
-                _ => return Err(io::Error::other("Usage: gk68 theme FILE [--slot 0-4]")),
+                _ => return Err(io::Error::other("Usage: fksctl theme FILE [--slot 0-4]")),
             };
             let theme = theme::Theme::parse(&serde_json::from_slice(&fs::read(path)?)?)?;
             let ansi = io::stdout().is_terminal() && std::env::var_os("NO_COLOR").is_none();

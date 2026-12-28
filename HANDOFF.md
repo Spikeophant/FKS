@@ -81,6 +81,11 @@ The commands that change settings were removed on 2026-12-27, since the app has 
 app makes and no longer those of the old one-key command. That was tested against a simulated
 keyboard only.
 
+### New name
+
+The app was renamed from gk68 to FKS on 2026-12-27. Moving the folders was tested with made up
+ones. The new udev rules file has the same matches as before, but was not installed yet.
+
 ### Screen streaming
 
 | Wired test on 2026-12-24 | Observation |

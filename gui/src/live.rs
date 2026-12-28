@@ -2,7 +2,7 @@
 //! the GK68 alerts. All is off at first, and each asks once before it starts.
 use crate::{App, BG, CYAN, EDGE, ERROR, Keyboard, LILAC, MUTED, Message, ORCHID, SUCCESS, board};
 use crate::{card, chip_button, heading, hint, panel, plain, primary, via};
-use gk68_live::{Apps, Job, Kind, Report, Status, Wish};
+use fks_live::{Apps, Job, Kind, Report, Status, Wish};
 use iced::futures::Stream;
 use iced::futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use iced::widget::{center, column, container, opaque, row, scrollable, text, text_input};
@@ -248,13 +248,13 @@ impl Default for Live {
 }
 
 fn file() -> Option<PathBuf> {
-    gk68::config_dir().map(|dir| dir.join("live.json"))
+    fks::config_dir().map(|dir| dir.join("live.json"))
 }
 
 impl Live {
     pub fn load() -> Self {
         let mut live = Self {
-            has_music: gk68_live::music_available(),
+            has_music: fks_live::music_available(),
             ..Self::default()
         };
         let Some(path) = file() else {
@@ -390,7 +390,7 @@ impl Live {
 
 /// The features that run. Only `apply`, inside a task, puts something here.
 struct Engine {
-    live: Option<gk68_live::Live>,
+    live: Option<fks_live::Live>,
     number: u64,
     /// What the settings file holds, if that is known.
     text: Option<String>,
@@ -431,7 +431,7 @@ fn apply(number: u64, text: String, wish: Wish) -> Result<(), String> {
     let say = |report| _ = REPORTS.0.unbounded_send(report);
     engine
         .live
-        .get_or_insert_with(|| gk68_live::Live::new(say))
+        .get_or_insert_with(|| fks_live::Live::new(say))
         .apply(wish);
     // The first time brings what was just read.
     if number > 1 && engine.text.as_ref() != Some(&text) {
@@ -648,7 +648,7 @@ fn press(app: &App, mode: Mode) -> Press {
     else {
         return Press::Usually(factory);
     };
-    let found = via::presses(&gk68::if68::IF68, state, action);
+    let found = via::presses(&fks::if68::IF68, state, action);
     if found.is_empty() {
         Press::Nothing(name)
     } else {
@@ -1020,7 +1020,7 @@ mod tests {
 
     #[test]
     fn storing_replaces_the_file() {
-        let dir = std::env::temp_dir().join(format!("gk68-live-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("fks-live-{}", std::process::id()));
         let path = dir.join("new/live.json");
         for text in ["one", "two"] {
             store(&path, text).unwrap();

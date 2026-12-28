@@ -2,7 +2,7 @@
 //! and sends it on GitHub. The app itself sends it nowhere.
 use crate::{App, BG, ERROR, LILAC, MUTED, Message, ORCHID, SUCCESS};
 use crate::{card, chip_button, heading, hint, panel, plain, primary};
-use gk68::report::{self, Board};
+use fks::report::{self, Board};
 use iced::widget::{column, container, row, scrollable, text};
 use iced::{Center, Element, Fill, Font, Task, clipboard};
 use std::process::{Command, Stdio};

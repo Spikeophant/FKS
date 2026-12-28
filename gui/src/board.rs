@@ -1,5 +1,5 @@
 //! Where the keys sit. Widths follow the vendor's own drawing of the GK68.
-use gk68::decode::position;
+use fks::decode::position;
 
 /// Vendor units: a normal key is 40 wide with a gap of 6.
 pub const GAP: f32 = 6.0;
@@ -203,7 +203,7 @@ pub fn short(label: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gk68::keymap::is_target;
+    use fks::keymap::is_target;
 
     #[test]
     fn shifted_keys_show_their_symbol() {

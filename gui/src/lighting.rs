@@ -4,8 +4,8 @@ use crate::{
     App, CYAN, EDGE, ERROR, LILAC, MUTED, Message, ORCHID, PANEL, PURPLE, SUCCESS, TEXT, card,
     chip_button, face, heading, hint, plain, primary,
 };
-use gk68::rgb::{Lights, MODES, Mode, Paint, parse_color};
-use gk68::theme::{Rgb, Theme};
+use fks::rgb::{Lights, MODES, Mode, Paint, parse_color};
+use fks::theme::{Rgb, Theme};
 use iced::widget::{button, column, row, space, text, text_input};
 use iced::{Center, Color, Element};
 use std::path::Path;
@@ -126,7 +126,7 @@ impl Draft {
 /// The shipped theme, then every theme file in `dir`. Bad files give a reason.
 pub fn themes(dir: Option<&Path>) -> Vec<Result<Theme, String>> {
     let parse =
-        |bytes: &[u8]| -> gk68::Result<Theme> { Theme::parse(&serde_json::from_slice(bytes)?) };
+        |bytes: &[u8]| -> fks::Result<Theme> { Theme::parse(&serde_json::from_slice(bytes)?) };
     let shipped = parse(include_bytes!("../../themes/cyberpastel.json"));
     let mut out = vec![shipped.map_err(|e| e.to_string())];
     let entries = dir
@@ -329,6 +329,6 @@ pub fn theme_list<'a>(app: &'a App, now: Option<&Lights>) -> Element<'a, Message
         out = out.push(hint("Pick one to preview it on the keys above."));
     }
     card(out.push(hint(
-        "Your own go in ~/.config/gk68/themes. Restart to load new ones.",
+        "Your own go in ~/.config/fks/themes. Restart to load new ones.",
     )))
 }

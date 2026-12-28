@@ -2,24 +2,24 @@
 //! The library does the checking, saving and undoing.
 use crate::Keyboard;
 use crate::settings::{self, Settings};
-use gk68::if68::IF68;
-use gk68::live::{Port, paint_effects, read_lights, rgb_restore, rgb_set, rgb_set_from};
-use gk68::live_debounce::{debounce_restore, debounce_set, debounce_set_from};
-use gk68::live_keymap::{fn_restore, fn_set, fn_set_from, key_restore, key_set, key_set_from};
-use gk68::live_options::{Change, option_restore, option_set, option_set_from};
-use gk68::live_profile::{profile_restore, profile_set, read_profile};
-use gk68::live_switch::{PHRASE, Switches, switches_restore, switches_set, switches_set_from};
-use gk68::live_theme::{theme_restore, theme_set, theme_set_from};
-use gk68::rgb::{self, Lights, Paint};
-use gk68::screen::{self, Moment};
-use gk68::semitek::{
+use fks::if68::IF68;
+use fks::live::{Port, paint_effects, read_lights, rgb_restore, rgb_set, rgb_set_from};
+use fks::live_debounce::{debounce_restore, debounce_set, debounce_set_from};
+use fks::live_keymap::{fn_restore, fn_set, fn_set_from, key_restore, key_set, key_set_from};
+use fks::live_options::{Change, option_restore, option_set, option_set_from};
+use fks::live_profile::{profile_restore, profile_set, read_profile};
+use fks::live_switch::{PHRASE, Switches, switches_restore, switches_set, switches_set_from};
+use fks::live_theme::{theme_restore, theme_set, theme_set_from};
+use fks::rgb::{self, Lights, Paint};
+use fks::screen::{self, Moment};
+use fks::semitek::{
     self,
     layer::{Layer, Memory},
     remap,
 };
-use gk68::theme::{Picture, show_args};
-use gk68::{Device, Result, backup_path, discover, save};
-use gk68::{live_via, via};
+use fks::theme::{Picture, show_args};
+use fks::{Device, Result, backup_path, discover, save};
+use fks::{live_via, via};
 use iced::futures::Stream;
 use iced::futures::channel::mpsc::{UnboundedSender, unbounded};
 use std::io::{Error, LineWriter, Write};

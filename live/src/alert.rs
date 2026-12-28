@@ -2,9 +2,9 @@
 //! writes the lighting twice for that, however many more come meanwhile.
 use crate::page::Notes;
 use crate::watch::Event;
-use gk68::live_alert::{Begun, Ended, begin, end};
-use gk68::screen::Moment;
-use gk68::{Device, discover};
+use fks::live_alert::{Begun, Ended, begin, end};
+use fks::screen::Moment;
+use fks::{Device, discover};
 use std::io::{Error, Result, Write};
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, TryRecvError};
@@ -28,7 +28,7 @@ pub struct Gk68(PathBuf);
 
 impl Gk68 {
     pub fn new() -> Result<Self> {
-        Ok(Self(gk68::alert_file()?))
+        Ok(Self(fks::alert_file()?))
     }
 }
 
@@ -39,7 +39,7 @@ impl Board for Gk68 {
             .to_str()
             .ok_or_else(|| Error::other("State directory is not valid UTF-8"))?;
         let mut dev = Device::open(&discover()?)?;
-        begin(&mut dev, COLOR, |v| gk68::save(path, v), std::thread::sleep)
+        begin(&mut dev, COLOR, |v| fks::save(path, v), std::thread::sleep)
     }
 
     fn back(&mut self) -> Result<Ended> {

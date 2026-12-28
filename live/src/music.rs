@@ -1,9 +1,9 @@
 //! What the computer plays, as bars on the keyboard. Listens to the sound output with
 //! parec, never to a microphone. The sound is only measured and not kept.
-use gk68::rgb::for_leds;
-use gk68::semitek::keys::places;
-use gk68::semitek::light::Picture;
-use gk68::theme::Rgb;
+use fks::rgb::for_leds;
+use fks::semitek::keys::places;
+use fks::semitek::light::Picture;
+use fks::theme::Rgb;
 use std::io::{Error, Read, Result};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
@@ -170,10 +170,7 @@ impl Music {
                 "--latency-msec=20",
             ])
             .arg(format!("--rate={RATE}"))
-            .args([
-                "--client-name=gk68-gui",
-                "--stream-name=Lights of the keyboard",
-            ])
+            .args(["--client-name=fks", "--stream-name=Lights of the keyboard"])
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .spawn()
@@ -231,7 +228,7 @@ impl Drop for Music {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gk68::semitek::light::DARK;
+    use fks::semitek::light::DARK;
 
     fn tone(hertz: f32, loud: f32) -> Vec<f32> {
         (0..WINDOW)

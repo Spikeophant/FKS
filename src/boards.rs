@@ -324,7 +324,7 @@ mod tests {
         use crate::screen::Port as _;
         use crate::semitek::light::Port as _;
         use crate::via::Link as _;
-        let path = std::env::temp_dir().join(format!("gk68-pass-{}", std::process::id()));
+        let path = std::env::temp_dir().join(format!("fks-pass-{}", std::process::id()));
         let file = || fs::File::create(&path).unwrap();
         let refused = |result: Result<()>| {
             assert!(

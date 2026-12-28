@@ -246,7 +246,7 @@ pub fn profile_test(
             .err()
             .map_or(String::new(), |e| format!(" Before that: {e}."));
         return Err(Error::other(format!(
-            "{STUCK}: {e}.{first} Run gk68 profile-home. If that fails, unplug the keyboard, \
+            "{STUCK}: {e}.{first} Run fksctl profile-home. If that fails, unplug the keyboard, \
              plug it back in and run it again"
         )));
     }

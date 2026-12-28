@@ -1,4 +1,4 @@
-# GK68 · Linux keyboard configurator
+# FKS · Flabbergasting Keyboard Setup
 
 Configure four wired USB keyboards from a Linux desktop app or the command line.
 Use the IF68 screen as a system monitor, turn the GK64 into an audio spectrum
@@ -19,8 +19,8 @@ work with the tested firmware. No firmware flash is required.
 A matching product name or USB ID alone is insufficient. Other GK6X variants
 and the stock Keychron K6 are outside the supported set.
 
-Use **`gk68-gui`** to edit a layout and for live features, and **`gk68`** to
-inspect a board or script supported settings. Live features work while the app
+Use **`fks`** to edit a layout and for live features, and **`fksctl`** in a terminal
+to inspect a board, test it or go back to a backup. Live features work while the app
 runs, also with its window closed. Saved settings such as the GK64 layer 3
 keymap work after the app exits.
 
@@ -35,7 +35,7 @@ Message features need a desktop that shows notifications over D-Bus.
 cargo build --workspace --locked
 ```
 
-For commands below, `gk68` can be run from `target/debug/` after the workspace
+For commands below, `fksctl` can be run from `target/debug/` after the workspace
 build. To install both programs under `~/.local/bin`, run
 
 ```fish
@@ -43,19 +43,24 @@ cargo install --locked --path . --root ~/.local
 cargo install --locked --path gui --root ~/.local
 ```
 
+This app was called `gk68` until 2026-12-27. The first start moves the settings and backups in
+`~/.config/gk68` and `~/.local/state/gk68` to `fks`, and leaves links in the old places. Quit
+the old app first. If you installed it as above, remove it with
+`cargo uninstall --root ~/.local gk68 gk68-gui`.
+
 Linux lets only administrators open these keyboards at first. The app notices that and
-offers to add [one udev rule file](70-gk68-keyboards.rules) with your system's password
+offers to add [one udev rule file](70-fks-keyboards.rules) with your system's password
 dialog. It gives access to whoever is logged in at the computer, which needs logind or
 elogind. Without those, the app writes the rule for your user account instead. The app
 also shows the commands for a terminal. From a checkout, these do the same.
 
 ```fish
-sudo install -m 0644 70-gk68-keyboards.rules /etc/udev/rules.d/70-gk68-keyboards.rules
+sudo install -m 0644 70-fks-keyboards.rules /etc/udev/rules.d/70-fks-keyboards.rules
 sudo udevadm control --reload
 sudo udevadm trigger --action=change --subsystem-match=hidraw
 ```
 
-This file replaces the earlier `70-gk68.rules`, `70-if68.rules`, `70-semitek.rules` and
+This file replaces the earlier `70-gk68-keyboards.rules`, `70-gk68.rules`, `70-if68.rules`, `70-semitek.rules` and
 `70-ut472.rules`, which can be deleted. On NixOS, add the file with
 `services.udev.packages`, since `extraRules` come too late for `uaccess`.
 
@@ -81,7 +86,7 @@ like a supported one, it needs only an entry in [keyboards.json](keyboards.json)
 1. Copy the entry of the keyboard it is like. Take `vendor`, `id` and `product` from the report.
    For `gk68` and `gk64`, also set `model` and `firmware`, which the report has if you let the
    app ask, or the error message when the app reads it. Set `tested` to `false`.
-2. Run `cargo test --workspace --locked`. The test for `70-gk68-keyboards.rules` fails if the
+2. Run `cargo test --workspace --locked`. The test for `70-fks-keyboards.rules` fails if the
    USB ID or name is new. Add the same line there, and install the file.
 3. Start the app. It shows the keyboard and refuses every change. Check that all keys and
    settings are right, and open a pull request with the entry. This much is safe to merge.
@@ -92,10 +97,10 @@ like a supported one, it needs only an entry in [keyboards.json](keyboards.json)
 
 | `like` | Tests |
 | --- | --- |
-| `gk68` | `gk68 rgb-test NEW_FILE --write --untested`, then `fn-test`, `option-test` and `profile-test` with the same two flags |
-| `if68`, `ut472` | `gk68 if68-test --write --untested` or `gk68 ut472-test --write --untested` |
-| `if68-screen` | `gk68 if68-live-test --write --untested`. It replaces the GIFs on the screen, and there is no backup of them |
-| `gk64` | `gk68 semitek-light-test --write --untested`. It covers only the temporary layer. The first save to layer 3 cannot be tried with a way back |
+| `gk68` | `fksctl rgb-test NEW_FILE --write --untested`, then `fn-test`, `option-test` and `profile-test` with the same two flags |
+| `if68`, `ut472` | `fksctl if68-test --write --untested` or `fksctl ut472-test --write --untested` |
+| `if68-screen` | `fksctl if68-live-test --write --untested`. It replaces the GIFs on the screen, and there is no backup of them |
+| `gk64` | `fksctl semitek-light-test --write --untested`. It covers only the temporary layer. The first save to layer 3 cannot be tried with a way back |
 
 `--untested` works only with the test and restore commands. A keyboard with other keys, or one
 that is like none of these, needs code. Send a report instead.
@@ -105,16 +110,16 @@ and the process running until verification or undo finishes. Avoid typing on
 the board during writes except when prompted to confirm typing.
 Browser configurators do not share the device locks used by these tools.
 
-Launch `gk68-gui` (or `target/debug/gk68-gui` from the checkout). If several
+Launch `fks` (or `target/debug/fks` from the checkout). If several
 boards are connected, the window shows one and lists the others. For a
 read-only first check, run the command for your board.
 
 | Board | Inspect |
 | --- | --- |
-| GK68 HE | `gk68 identity` |
-| GK64 | `gk68 semitek-identity` |
-| IF68 | `gk68 if68-read` |
-| UT47.2 | `gk68 ut472-read` |
+| GK68 HE | `fksctl identity` |
+| GK64 | `fksctl semitek-identity` |
+| IF68 | `fksctl if68-read` |
+| UT47.2 | `fksctl ut472-read` |
 
 Closing the window keeps the app in the tray. Click the icon, or start the app
 again, to bring the window back. To end it, use Quit in the tray menu or at the
@@ -125,7 +130,7 @@ closed, only live features use the keyboards. A change that waits for a typed co
 is undone before the window closes or the app quits.
 
 **Backups** at the top of the window lists what earlier changes to this keyboard saved in
-`~/.local/state/gk68`. It shows what going back to one would change. Going back is a change
+`~/.local/state/fks`. It shows what going back to one would change. Going back is a change
 like any other. It saves what is there now, is checked, and can be undone. If it changes
 keys you type with, it asks for the typed confirmation. It cannot bring back what has no
 backup, such as the GIFs of the IF68, or the GK64 lighting. Backups of the GK64 contain its
@@ -135,7 +140,7 @@ The GUI includes CyberPastel. To add [GMK Metropolis](themes/gmk-metropolis.json
 run the following from the checkout and restart the GUI.
 
 ```fish
-install -Dm 0644 themes/gmk-metropolis.json ~/.config/gk68/themes/gmk-metropolis.json
+install -Dm 0644 themes/gmk-metropolis.json ~/.config/fks/themes/gmk-metropolis.json
 ```
 
 ## Live features
@@ -143,7 +148,7 @@ install -Dm 0644 themes/gmk-metropolis.json ~/.config/gk68/themes/gmk-metropolis
 Open **Live features** at the top of the window. It shows those of the keyboards that
 are plugged in. Everything is off at first.
 Each feature says what it does to the keyboard and asks once before it starts. The
-app remembers the choices in `~/.config/gk68/live.json` and starts them again with it.
+app remembers the choices in `~/.config/fks/live.json` and starts them again with it.
 
 | Keyboard | Feature | What it does to the keyboard |
 | --- | --- | --- |
@@ -170,7 +175,7 @@ goes away when it is dismissed, closed by its app or after 15 minutes.
   PipeWire. It listens to what the computer plays, never to a microphone.
 - On the GK68, lighting you change during an alert stays. If the app was killed during an
   alert, its next start with alerts on puts the old lighting back from
-  `~/.local/state/gk68/gk68-alert.json`.
+  `~/.local/state/fks/gk68-alert.json`.
 - Wear of the memory in the IF68 and GK68 is unknown.
 - If the IF68 screen hangs, unplug USB and switch the battery off for 10 seconds.
 - Emoji on the IF68 need a font with emoji in one color, such as Noto Emoji.
@@ -190,14 +195,14 @@ systemctl --user disable --now gk68-notify gk68-lights
 ### Inspect and preview
 
 ```fish
-gk68 scan
-gk68 identity
-gk68 dynamic-light
+fksctl scan
+fksctl identity
+fksctl dynamic-light
 mkdir -p -m 700 backups
-gk68 snapshot backups/next.json
-gk68 decode backups/next.json
-gk68 decode backups/next.json --all
-gk68 diff backups/before.json backups/after.json
+fksctl snapshot backups/next.json
+fksctl decode backups/next.json
+fksctl decode backups/next.json --all
+fksctl diff backups/before.json backups/after.json
 ```
 
 Snapshots contain private device data. Keep them outside git. They cover only
@@ -208,26 +213,26 @@ from diffs. Identical reads alone do not establish that a setting can be restore
 These previews work offline and send nothing to the keyboard.
 
 ```fish
-gk68 rgb backups/next.json --mode steady --color 7850DC --brightness 3
-gk68 keymap backups/next.json caps=esc
-gk68 theme themes/cyberpastel.json
-gk68 theme themes/cyberpastel.json --slot 4
+fksctl rgb backups/next.json --mode steady --color 7850DC --brightness 3
+fksctl keymap backups/next.json caps=esc
+fksctl theme themes/cyberpastel.json
+fksctl theme themes/cyberpastel.json --slot 4
 ```
 
 ### Settings and backups
 
 Change settings in the app. Every change saves what was there before under
-`$XDG_STATE_HOME/gk68` or `~/.local/state/gk68`, and **Backups** lists them. If the app
+`$XDG_STATE_HOME/fks` or `~/.local/state/fks`, and **Backups** lists them. If the app
 does not start, the command line goes back to a backup too. These write to the keyboard:
 
 | Backup | Command |
 | --- | --- |
-| `keymap-….json` | `gk68 key-restore FILE` for keys, `gk68 fn-restore FILE` for Fn combos |
-| `rgb-….json` | `gk68 rgb-restore FILE` |
-| `theme-….json` | `gk68 theme-restore FILE` |
-| `switch-all-….json` | `gk68 switch-restore FILE` |
-| `debounce-….json` | `gk68 debounce-restore FILE` |
-| `option-….json` | `gk68 option-restore FILE` |
+| `keymap-….json` | `fksctl key-restore FILE` for keys, `fksctl fn-restore FILE` for Fn combos |
+| `rgb-….json` | `fksctl rgb-restore FILE` |
+| `theme-….json` | `fksctl theme-restore FILE` |
+| `switch-all-….json` | `fksctl switch-restore FILE` |
+| `debounce-….json` | `fksctl debounce-restore FILE` |
+| `option-….json` | `fksctl option-restore FILE` |
 
 They do not save the current state first, the app does. `switch-restore` puts back one
 type for all keys and may ask you to type a phrase. It cannot put back a mix of types.
@@ -239,21 +244,21 @@ them. Without it, they are undone, so leave the app running until then.
 
 ### Diagnostics
 
-`gk68 chatter 120` observes fast repeated key presses for 120 seconds. It
+`fksctl chatter 120` observes fast repeated key presses for 120 seconds. It
 requires access to Linux input events. Do not type passwords while it runs.
 
 The following tests write to the keyboard and attempt to restore the original
 state. Run them yourself with other configurators closed.
 
 ```fish
-gk68 fn-test --write
-gk68 option-test --write
-gk68 profile-test --write
-gk68 rgb-test backups/rgb-original.json --write
+fksctl fn-test --write
+fksctl option-test --write
+fksctl profile-test --write
+fksctl rgb-test backups/rgb-original.json --write
 ```
 
 The profile test switches to profile 2 and returns to profile 1. If interrupted,
-`gk68 profile-home` returns to profile 1. The RGB test requires lighting on.
+`fksctl profile-home` returns to profile 1. The RGB test requires lighting on.
 The board ignored macro writes, so GK68 macro editing is unsupported.
 `macro-test` is not a general macro editor.
 
@@ -261,16 +266,16 @@ The board ignored macro writes, so GK68 macro editing is unsupported.
 
 ### Saved layer and key counts
 
-Use `gk68 semitek-counts` or the GUI to see how often each key was pressed.
+Use `fksctl semitek-counts` or the GUI to see how often each key was pressed.
 In the GUI, save a theme, keys, Fn combos and macros to layer 3. Fn+R
 toggles that layer. The base layer stays untouched.
 
 **Saving replaces the affected layer 3 data.** There is no known way to
 read the previous contents. The app remembers its writes in
-`~/.local/state/gk68/semitek-layer3.json`. This local record can be stale
+`~/.local/state/fks/semitek-layer3.json`. This local record can be stale
 after using another configurator or connecting a different GK64. It contains
 plaintext macros. Keep it private. Put your own layer files in
-`~/.config/gk68/layers`.
+`~/.config/fks/layers`.
 
 ## Yunzii IF68
 
@@ -280,11 +285,11 @@ Typing-layer changes require a typed confirmation. Enter and Fn remain locked.
 Close VIA in the browser first.
 
 ```fish
-gk68 if68-read
+fksctl if68-read
 ```
 
-For a live write check and recovery, use `gk68 if68-test --write` and
-`gk68 if68-restore FILE`. The test makes small changes and attempts to undo
+For a live write check and recovery, use `fksctl if68-test --write` and
+`fksctl if68-restore FILE`. The test makes small changes and attempts to undo
 them.
 
 ### Screen experiments
@@ -293,9 +298,9 @@ These commands replace screen content without a backup. They are intended for
 manual hardware testing.
 
 ```fish
-gk68 if68-live-test --write
-gk68 if68-switch-test --write
-gk68 if68-erase-test --write
+fksctl if68-live-test --write
+fksctl if68-switch-test --write
+fksctl if68-erase-test --write
 ```
 
 The live test sends a counter while the GIF plays. The switch and erase tests
@@ -310,9 +315,9 @@ The firmware uses older VIA keycodes and does not store animation speed.
 Lighting changes worked in wired tests. Persistence after reconnecting
 remains unverified.
 
-`gk68 ut472-read` inspects the layout. For a hardware check,
-`gk68 ut472-test --write` makes temporary changes and attempts to undo them.
-Use `gk68 ut472-restore FILE` with the backup it prints.
+`fksctl ut472-read` inspects the layout. For a hardware check,
+`fksctl ut472-test --write` makes temporary changes and attempts to undo them.
+Use `fksctl ut472-restore FILE` with the backup it prints.
 
 ## Python reference
 

@@ -5,11 +5,11 @@ use crate::{App, CYAN, EDGE, ERROR, MUTED, Message, ORCHID, PANEL, PURPLE, TEXT}
 use crate::{
     board, card, chip_button, face, heading, hint, keyboard, lighting, note, plain, primary, swatch,
 };
-use gk68::decode::{binding, position};
-use gk68::semitek::keys::{Key, rows, themed};
-use gk68::semitek::layer::{Does, Keys, Layer, Memory, can_change, choices};
-use gk68::semitek::remap::Change;
-use gk68::semitek::{Device, counts, identify};
+use fks::decode::{binding, position};
+use fks::semitek::keys::{Key, rows, themed};
+use fks::semitek::layer::{Does, Keys, Layer, Memory, can_change, choices};
+use fks::semitek::remap::Change;
+use fks::semitek::{Device, counts, identify};
 use iced::widget::{
     button, column, combo_box, container, row, scrollable, space, text, text_input,
 };
@@ -99,7 +99,7 @@ fn files(dir: Option<&Path>) -> Vec<File> {
     let parse = |bytes: &[u8]| {
         let layer = Layer::parse(&serde_json::from_slice(bytes)?)?;
         Change::of(&layer)?;
-        gk68::Result::Ok(layer)
+        fks::Result::Ok(layer)
     };
     let example = parse(include_bytes!("../../layers/gk64-example.json"));
     let mut out = vec![
@@ -508,7 +508,7 @@ fn plan<'a>(edits: &'a Edits, state: &State) -> Element<'a, Message> {
     card(
         out.push(row(load).spacing(8).wrap().vertical_spacing(8))
             .push(hint(
-                "Your own layers go in ~/.config/gk68/layers. Restart to load new ones.",
+                "Your own layers go in ~/.config/fks/layers. Restart to load new ones.",
             )),
     )
 }

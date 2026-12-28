@@ -531,6 +531,37 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4bdf85a5bc8b49a7a104626cda0d7687a65acf630529b5486b88f92a0d1160c1"
 
 [[package]]
+name = "fks"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
+name = "fks-gui"
+version = "0.1.0"
+dependencies = [
+ "fks",
+ "fks-live",
+ "iced",
+ "iced_test",
+ "ksni",
+ "serde_json",
+]
+
+[[package]]
+name = "fks-live"
+version = "0.1.0"
+dependencies = [
+ "cosmic-text",
+ "fks",
+ "futures-channel",
+ "futures-util",
+ "serde_json",
+ "zbus",
+]
+
+[[package]]
 name = "flate2"
 version = "1.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -734,37 +765,6 @@ dependencies = [
  "libc",
  "r-efi",
  "wasm-bindgen",
-]
-
-[[package]]
-name = "gk68"
-version = "0.1.0"
-dependencies = [
- "serde_json",
-]
-
-[[package]]
-name = "gk68-gui"
-version = "0.1.0"
-dependencies = [
- "gk68",
- "gk68-live",
- "iced",
- "iced_test",
- "ksni",
- "serde_json",
-]
-
-[[package]]
-name = "gk68-live"
-version = "0.1.0"
-dependencies = [
- "cosmic-text",
- "futures-channel",
- "futures-util",
- "gk68",
- "serde_json",
- "zbus",
 ]
 
 [[package]]

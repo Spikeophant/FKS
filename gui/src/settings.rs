@@ -1,9 +1,9 @@
 //! The Settings tab: debounce, switch type, polling, sleep and layout.
 use crate::{App, ERROR, MUTED, Message, card, chip_button, heading, hint, plain, primary};
-use gk68::live::Port;
-use gk68::live_debounce::{MAX, read_debounce};
-use gk68::live_options::{Change, Options, Timer, read_options};
-use gk68::live_switch::{Switches, read_switches};
+use fks::live::Port;
+use fks::live_debounce::{MAX, read_debounce};
+use fks::live_options::{Change, Options, Timer, read_options};
+use fks::live_switch::{Switches, read_switches};
 use iced::widget::{column, row, text};
 use iced::{Center, Element};
 

@@ -158,7 +158,7 @@ mod tests {
 
     #[test]
     fn lists_what_can_be_used_newest_first() {
-        let dir = std::env::temp_dir().join(format!("gk68-backups-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("fks-backups-{}", std::process::id()));
         fs::create_dir(&dir).unwrap();
         let layer = json!({"keys": {"Caps": "Esc"}, "macros": {"m": {"type": "secret"}}});
         let light = [1, 2, 3, 4, 5];

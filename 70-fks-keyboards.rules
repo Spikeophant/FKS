@@ -1,0 +1,10 @@
+# Access to the keyboards that FKS supports.
+ACTION=="remove", GOTO="fks_end"
+SUBSYSTEM!="hidraw", GOTO="fks_end"
+ATTRS{bInterfaceNumber}=="?*", ENV{.FKS_INTERFACE}="$attr{bInterfaceNumber}"
+ENV{.FKS_INTERFACE}=="02", ATTRS{idVendor}=="3151", ATTRS{idProduct}=="5030", ATTRS{product}=="Skyloong Gaming Keyboard", TAG+="uaccess"
+ENV{.FKS_INTERFACE}=="01", ATTRS{idVendor}=="36b0", ATTRS{idProduct}=="30ee", ATTRS{product}=="YUNZII IF68 Keyboard", TAG+="uaccess"
+ENV{.FKS_INTERFACE}=="01", ATTRS{idVendor}=="1919", ATTRS{idProduct}=="1919", ATTRS{product}=="IF68 Gaming Keyboard LCD", TAG+="uaccess"
+ENV{.FKS_INTERFACE}=="01", ATTRS{idVendor}=="1ea7", ATTRS{idProduct}=="0907", ATTRS{product}=="USB-HID Gaming Keyboard", TAG+="uaccess"
+ENV{.FKS_INTERFACE}=="01", ATTRS{idVendor}=="a103", ATTRS{idProduct}=="0472", ATTRS{product}=="UT47.2", TAG+="uaccess"
+LABEL="fks_end"

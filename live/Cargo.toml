@@ -1,12 +1,12 @@
 [package]
-name = "gk68-live"
+name = "fks-live"
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
 repository = "https://github.com/Spikeophant/gk6xHELinux"
 
 [dependencies]
-gk68 = { path = ".." }
+fks = { path = ".." }
 # The window toolkit uses the same one, so it is built only once.
 cosmic-text = "0.15"
 # Hears notifications. The tray icon uses the same one, also with tokio.

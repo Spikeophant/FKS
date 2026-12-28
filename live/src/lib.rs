@@ -1,5 +1,5 @@
 //! What goes on for as long as the app runs: the page on the screen of the IF68, the
-//! lights of the GK64, and message alerts on the GK68. The library in `gk68` does
+//! lights of the GK64, and message alerts on the GK68. The library in `fks` does
 //! everything that touches a keyboard. Message text is never printed or logged.
 mod alert;
 mod card;

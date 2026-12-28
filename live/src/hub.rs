@@ -253,13 +253,13 @@ mod tests {
     }
 
     /// Needs a desktop, or a session bus where something answers Notify. Then send
-    /// one with  notify-send -a gk68-test hello  within 20 seconds. Run with --ignored.
+    /// one with  notify-send -a fks-test hello  within 20 seconds. Run with --ignored.
     #[test]
     #[ignore]
     fn hears_the_real_bus() {
         let hub = Hub::new(|heard| println!("{heard:?}"));
         let (id, events) = hub.add();
-        hub.choose(id, names(&["gk68-test"]));
+        hub.choose(id, names(&["fks-test"]));
         hub.refresh(true);
         let next = || events.recv_timeout(Duration::from_secs(20)).unwrap();
         let mut call = None;
@@ -267,7 +267,7 @@ mod tests {
             if let Event::New(from, message) = next() {
                 assert_eq!(
                     (message.app.as_str(), message.title.as_str()),
-                    ("gk68-test", "hello")
+                    ("fks-test", "hello")
                 );
                 call = Some(from);
             }

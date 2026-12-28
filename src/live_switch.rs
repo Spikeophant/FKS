@@ -277,7 +277,7 @@ pub fn switch_all(
                 describe(kind)
             );
             if matches!(confirm(), Ok(true)) {
-                let _ = writeln!(out, "Kept. Measure with  gk68 chatter 120");
+                let _ = writeln!(out, "Kept. Measure with  fksctl chatter 120");
                 return Ok(());
             }
             "The phrase was not confirmed".into()

@@ -664,7 +664,7 @@ mod tests {
 
     #[test]
     fn what_is_stored_is_remembered() {
-        let path = std::env::temp_dir().join(format!("gk68-memory-{}.json", std::process::id()));
+        let path = std::env::temp_dir().join(format!("fks-memory-{}.json", std::process::id()));
         let memory = Memory::at(path.clone());
         let file = serde_json::from_str(include_str!("../../layers/gk64-example.json")).unwrap();
         let layer = Layer::parse(&file).unwrap();

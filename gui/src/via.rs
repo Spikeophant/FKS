@@ -6,8 +6,8 @@ use crate::{App, EDGE, ERROR, Keyboard, MUTED, Message, ORCHID, PANEL, PURPLE, T
 use crate::{
     board, card, chip_button, face, heading, hint, keyboard, note, plain, primary, swatch,
 };
-use gk68::live_via::{Change, Spot, choices};
-use gk68::via::{self, Board, Lighting, State};
+use fks::live_via::{Change, Spot, choices};
+use fks::via::{self, Board, Lighting, State};
 use iced::widget::{button, column, combo_box, pick_list, row, scrollable, slider, space, text};
 use iced::{Center, Color, Element, Fill, Size, border};
 use std::collections::BTreeMap;
@@ -734,8 +734,8 @@ mod tests {
     #[test]
     fn every_offered_action_has_its_own_name() {
         for (board, some) in [
-            (&gk68::if68::IF68, "Light on/off (0x7820)"),
-            (&gk68::ut472::UT472, "Mouse left"),
+            (&fks::if68::IF68, "Light on/off (0x7820)"),
+            (&fks::ut472::UT472, "Mouse left"),
         ] {
             let actions = offered(board);
             let mut names: Vec<_> = actions.iter().map(|action| action.name.clone()).collect();

@@ -107,7 +107,7 @@ pub fn debounce_set(
     let _ = writeln!(out, "Reports    {}", describe(value));
     let _ = writeln!(
         out,
-        "Run  gk68 chatter 120  to see whether it has any effect."
+        "Run  fksctl chatter 120  to see whether it has any effect."
     );
     Ok(())
 }

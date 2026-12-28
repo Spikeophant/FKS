@@ -6,7 +6,8 @@ descriptions include failed experiments and unsupported operations. They do
 not authorize writes. Follow [the hardware rules](AGENTS.md).
 
 Commands named here that change settings, such as `key-set`, `rgb-set` and `switch-all`,
-were removed from the command line on 2026-12-27. The app sends the same writes.
+were removed from the command line on 2026-12-27. The app sends the same writes. The
+command line was called `gk68` until that day, and is `fksctl` now.
 
 - [Skyloong GK68 HE](#skyloong-gk68-he) — model 2967, vendor feature reports
 - [Yunzii IF68](#yunzii-if68) — VIA and a separate LCD interface

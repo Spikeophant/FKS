@@ -1,15 +1,15 @@
 //! Runs one feature on its own thread until it is stopped. Each opens its keyboard
-//! only through `gk68`, waits for one that is away, and leaves it as it should be.
+//! only through `fks`, waits for one that is away, and leaves it as it should be.
 use crate::hub::Apps;
 use crate::page::Page;
 use crate::watch::Event;
 use crate::{alert, card, lights, music};
-use gk68::if68::IF68;
-use gk68::screen::{Ended, Next, stream};
-use gk68::semitek;
-use gk68::semitek::layer::Layer;
-use gk68::semitek::remap::{Change, LiveKeys};
-use gk68::theme::Theme;
+use fks::if68::IF68;
+use fks::screen::{Ended, Next, stream};
+use fks::semitek;
+use fks::semitek::layer::Layer;
+use fks::semitek::remap::{Change, LiveKeys};
+use fks::theme::Theme;
 use std::fs::File;
 use std::io::{Result, sink};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -97,13 +97,13 @@ pub(crate) fn run(job: Job, messages: Receiver<Event>, stop: &AtomicBool, tell: 
 }
 
 fn page(messages: Receiver<Event>, stop: &AtomicBool, tell: Tell) {
-    let Some(_only) = claim(gk68::claim_screen, stop, tell) else {
+    let Some(_only) = claim(fks::claim_screen, stop, tell) else {
         return;
     };
     // Before the screen is opened, since finding fonts takes a moment.
     let mut page = Page::new(card::fonts(), messages);
     while !page.over() && !stop.load(Ordering::Relaxed) {
-        if !gk68::via::attached(&IF68) {
+        if !fks::via::attached(&IF68) {
             tell(Status::Away);
             page.wait(Duration::from_secs(3));
             continue;
@@ -136,7 +136,7 @@ fn light(
     stop: &AtomicBool,
     tell: Tell,
 ) {
-    let Some(_only) = claim(gk68::claim_lights, stop, tell) else {
+    let Some(_only) = claim(fks::claim_lights, stop, tell) else {
         return;
     };
     let keys = match keys
@@ -182,7 +182,7 @@ fn light(
 }
 
 fn alerts(messages: Receiver<Event>, stop: &AtomicBool, tell: Tell) {
-    let Some(_only) = claim(gk68::claim_alerts, stop, tell) else {
+    let Some(_only) = claim(fks::claim_alerts, stop, tell) else {
         return;
     };
     let mut board = match alert::Gk68::new() {
@@ -195,7 +195,7 @@ fn alerts(messages: Receiver<Event>, stop: &AtomicBool, tell: Tell) {
     while !alerts.over() && !stop.load(Ordering::Relaxed) {
         if looked.is_none_or(|at| at.elapsed() > Duration::from_secs(2)) {
             looked = Some(Instant::now());
-            there = gk68::discover().is_ok();
+            there = fks::discover().is_ok();
         }
         alerts.step(&mut board, Instant::now(), &mut sink());
         tell(match alerts.trouble() {

@@ -1,7 +1,7 @@
 //! Draws text for the screen of the IF68. The live page in page.rs is made with it.
 use cosmic_text::{Attrs, Buffer, Color, FontSystem, Metrics, Shaping, SwashCache, Weight};
-use gk68::screen::Size;
-use gk68::theme::Rgb;
+use fks::screen::Size;
+use fks::theme::Rgb;
 
 pub const MARGIN: i32 = 12;
 // CyberPastel: purple-main, and the background color for the text.

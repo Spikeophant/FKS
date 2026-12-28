@@ -165,7 +165,7 @@ mod tests {
     fn call(member: &str, title: &str, body: &str) -> zbus::Message {
         let hints = HashMap::from([("urgency", Variant::U8(1))]);
         let body = (
-            "gk68-probe",
+            "fks-probe",
             0u32,
             "",
             title,
@@ -186,7 +186,7 @@ mod tests {
             "Body with <b>bold</b> &amp; more",
         );
         let expected = Message {
-            app: "gk68-probe".into(),
+            app: "fks-probe".into(),
             title: "Test & <title>".into(),
             body: "Body with bold & more".into(),
         };

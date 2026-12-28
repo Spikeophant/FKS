@@ -3,11 +3,11 @@
 use crate::music::Music;
 use crate::page::Notes;
 use crate::watch::Event;
-use gk68::rgb::for_leds;
-use gk68::screen::Moment;
-use gk68::semitek::keys::{places, themed};
-use gk68::semitek::light::{Ended, Next, Picture};
-use gk68::theme::{Rgb, Theme};
+use fks::rgb::for_leds;
+use fks::screen::Moment;
+use fks::semitek::keys::{places, themed};
+use fks::semitek::light::{Ended, Next, Picture};
+use fks::theme::{Rgb, Theme};
 use std::io::Result;
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::{Duration, Instant};

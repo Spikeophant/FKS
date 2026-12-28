@@ -59,7 +59,7 @@ pub fn claim() -> Result<Option<Instance>> {
     let runtime = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from);
     let dir = match runtime.filter(|dir| dir.is_absolute() && dir.is_dir()) {
         Some(dir) => dir,
-        None => gk68::state_dir()?,
+        None => fks::state_dir()?,
     };
     // Long enough for one that is quitting to undo a change, or finish with a screen.
     let Some((instance, listener)) = claim_in(&dir, Duration::from_secs(30))? else {
@@ -70,13 +70,13 @@ pub fn claim() -> Result<Option<Instance>> {
 }
 
 fn claim_in(dir: &Path, wait: Duration) -> Result<Option<(Instance, UnixListener)>> {
-    let socket = dir.join("gk68-gui.sock");
+    let socket = dir.join("fks.sock");
     let lock = OpenOptions::new()
         .write(true)
         .create(true)
         .truncate(false)
         .mode(0o600)
-        .open(dir.join("gk68-gui.lock"))?;
+        .open(dir.join("fks.lock"))?;
     let end = Instant::now() + wait;
     loop {
         match lock.try_lock() {
@@ -138,11 +138,11 @@ impl Tray {
 
 impl ksni::Tray for Tray {
     fn id(&self) -> String {
-        "gk68-gui".into()
+        "fks".into()
     }
 
     fn title(&self) -> String {
-        "GK68".into()
+        "FKS".into()
     }
 
     fn icon_pixmap(&self) -> Vec<ksni::Icon> {
@@ -240,7 +240,7 @@ mod tests {
     use super::*;
 
     fn temp_dir(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("gk68-gui-{name}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("fks-gui-{name}-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         dir
     }

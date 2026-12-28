@@ -13,15 +13,15 @@ mod via;
 mod writer;
 
 use background::Outside;
-use gk68::decode::{binding, position};
-use gk68::keymap::{FN_MAC, FN_WIN, actions, fn_actions, is_target, phrase};
-use gk68::layout::{BASE, MAC, WIN};
-use gk68::live::read_lights;
-use gk68::live_keymap::{Keys, STUCK, read_keys};
-use gk68::live_options::Change;
-use gk68::live_switch::{RESET_FAILED, Switches, same_typed};
-use gk68::rgb::{Lights, Paint};
-use gk68::theme::Theme as KeyTheme;
+use fks::decode::{binding, position};
+use fks::keymap::{FN_MAC, FN_WIN, actions, fn_actions, is_target, phrase};
+use fks::layout::{BASE, MAC, WIN};
+use fks::live::read_lights;
+use fks::live_keymap::{Keys, STUCK, read_keys};
+use fks::live_options::Change;
+use fks::live_switch::{RESET_FAILED, Switches, same_typed};
+use fks::rgb::{Lights, Paint};
+use fks::theme::Theme as KeyTheme;
 use iced::widget::{
     button, column, combo_box, container, responsive, row, scrollable, space, text, text_input,
 };
@@ -76,10 +76,10 @@ impl Keyboard {
     }
 
     /// What the VIA page needs to know, for those it is for.
-    fn via(self) -> Option<&'static gk68::via::Board> {
+    fn via(self) -> Option<&'static fks::via::Board> {
         match self {
-            Keyboard::If68 => Some(&gk68::if68::IF68),
-            Keyboard::Ut472 => Some(&gk68::ut472::UT472),
+            Keyboard::If68 => Some(&fks::if68::IF68),
+            Keyboard::Ut472 => Some(&fks::ut472::UT472),
             Keyboard::Gk68 | Keyboard::Gk64 => None,
         }
     }
@@ -88,9 +88,9 @@ impl Keyboard {
 /// All that are plugged in. Only looks at what Linux lists, not at the keyboards.
 fn plugged() -> Vec<Keyboard> {
     let there = |keyboard: &Keyboard| match keyboard {
-        Keyboard::Gk68 => gk68::discover().is_ok(),
-        Keyboard::If68 | Keyboard::Ut472 => keyboard.via().is_some_and(gk68::via::attached),
-        Keyboard::Gk64 => gk68::semitek::attached(),
+        Keyboard::Gk68 => fks::discover().is_ok(),
+        Keyboard::If68 | Keyboard::Ut472 => keyboard.via().is_some_and(fks::via::attached),
+        Keyboard::Gk64 => fks::semitek::attached(),
     };
     Keyboard::ALL.into_iter().filter(there).collect()
 }
@@ -106,7 +106,7 @@ fn watch() -> impl iced::futures::Stream<Item = Message> {
                 access::locked(&plugged),
                 access::untested(&plugged),
                 plugged,
-                gk68::report::boards(),
+                fks::report::boards(),
             )
         };
         let mut last = look();
@@ -286,7 +286,7 @@ enum Message {
     Plugged(Vec<Keyboard>),
     /// The same, while nothing was asked.
     Seen(Vec<Keyboard>),
-    ViaLoaded(Result<gk68::via::State, String>),
+    ViaLoaded(Result<fks::via::State, String>),
     ShowLayer(usize),
     SelectPlace(via::Place),
     Via(via::Edit),
@@ -339,7 +339,7 @@ enum Message {
 
 /// There once the user was told that closing keeps the app running.
 fn explained_file(tray: bool) -> std::io::Result<std::path::PathBuf> {
-    Ok(gk68::state_dir()?.join(if tray {
+    Ok(fks::state_dir()?.join(if tray {
         "tray-explained"
     } else {
         "no-tray-explained"
@@ -348,7 +348,7 @@ fn explained_file(tray: bool) -> std::io::Result<std::path::PathBuf> {
 
 fn read_board() -> Result<Board, String> {
     let read = || {
-        let mut dev = gk68::Device::open(&gk68::discover()?)?;
+        let mut dev = fks::Device::open(&fks::discover()?)?;
         let keys = read_keys(&mut dev)?;
         let lights = read_lights(&mut dev).map_err(|e| e.to_string());
         Ok(Board {
@@ -383,7 +383,7 @@ impl App {
             via: via::Status::Reading,
             layer: 0,
             place: None,
-            via_edits: via::Edits::new(Keyboard::If68, &gk68::if68::IF68),
+            via_edits: via::Edits::new(Keyboard::If68, &fks::if68::IF68),
             job: None,
             outcome: None,
             undo: vec![],
@@ -404,7 +404,7 @@ impl App {
 
     fn start() -> (Self, Task<Message>) {
         let mut app = Self::new(Status::Reading);
-        let dir = gk68::config_dir();
+        let dir = fks::config_dir();
         app.themes = lighting::themes(dir.as_ref().map(|dir| dir.join("themes")).as_deref());
         app.gk64_edits = gk64::Edits::new(dir.map(|dir| dir.join("layers")).as_deref());
         app.plugged = plugged();
@@ -513,7 +513,7 @@ impl App {
 
     fn write(&mut self, order: Order) -> Task<Message> {
         if self.untested.contains(&order.kind().keyboard()) {
-            self.outcome = Some(Err(gk68::boards::UNTESTED.into()));
+            self.outcome = Some(Err(fks::boards::UNTESTED.into()));
             return Task::none();
         }
         if !self.accepted.contains(&order.kind().keyboard()) {
@@ -1661,6 +1661,7 @@ fn cyberpastel() -> Theme {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    fks::move_old_folders()?;
     // Held until the last write is over, so a new one waits for that.
     let Some(_instance) = background::claim()? else {
         println!("The app is running already. Its window was asked to show.");
@@ -1669,7 +1670,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     background::catch_signals()?;
     // A daemon goes on without a window.
     let result = iced::daemon(App::start, App::update, App::view_in)
-        .title("GK68")
+        .title("FKS")
         .theme(|_: &App, _| cyberpastel())
         .subscription(|_: &App| {
             iced::Subscription::batch([
@@ -1689,9 +1690,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gk68::Page;
-    use gk68::keymap::KeyFrame;
-    use gk68::live::Port;
+    use fks::Page;
+    use fks::keymap::KeyFrame;
+    use fks::live::Port;
     use iced::futures::channel::mpsc::{UnboundedSender, unbounded};
     use iced::futures::executor::block_on_stream;
     use iced_test::Simulator;
@@ -1705,7 +1706,7 @@ mod tests {
     const RAIN: [u8; 7] = [6, 2, 4, 8, 150, 150, 150];
 
     fn lights(values: [u8; 7]) -> Lights {
-        let mode = gk68::rgb::MODES.iter().find(|m| m.id == values[0]).unwrap();
+        let mode = fks::rgb::MODES.iter().find(|m| m.id == values[0]).unwrap();
         Lights { values, mode }
     }
 
@@ -1790,7 +1791,7 @@ mod tests {
         assert!(app.explaining && app.window.is_some());
         let _ = app.update(Message::Outside(Outside::Tray(false)));
         let _ = app.update(Message::Live(live::Edit::Turn(
-            gk68_live::Kind::Screen,
+            fks_live::Kind::Screen,
             None,
         )));
         assert!(!app.stays());
@@ -1880,7 +1881,7 @@ mod tests {
         click(&mut app, "Live page");
         assert!(has(&app, "Got it"));
         let _ = app.update(Message::Live(live::Edit::Turn(
-            gk68_live::Kind::Screen,
+            fks_live::Kind::Screen,
             None,
         )));
         assert!(!has(&app, "Got it"));
@@ -1965,7 +1966,7 @@ mod tests {
         app.accepted.clear();
         let _ = app.write(Order::Clock);
         assert!(app.job.is_none() && app.asked_write.is_none());
-        assert_eq!(app.outcome, Some(Err(gk68::boards::UNTESTED.into())));
+        assert_eq!(app.outcome, Some(Err(fks::boards::UNTESTED.into())));
         // The others are not held back.
         app.accepted = Keyboard::ALL.into();
         let _ = app.write(Order::Debounce(3));
@@ -1973,12 +1974,12 @@ mod tests {
     }
 
     /// A keyboard with the interfaces of the IF68 and another name, as Linux would list it.
-    fn lookalike(name: &str) -> gk68::report::Board {
-        let root = std::env::temp_dir().join(format!("gk68-gui-{name}-{}", std::process::id()));
+    fn lookalike(name: &str) -> fks::report::Board {
+        let root = std::env::temp_dir().join(format!("fks-gui-{name}-{}", std::process::id()));
         let usb = root.join("1-2");
         for (number, protocol, descriptor) in [
             ("00", "01", &[5, 1][..]),
-            ("01", "00", gk68::if68::IF68.usb.descriptor),
+            ("01", "00", fks::if68::IF68.usb.descriptor),
         ] {
             let dir = usb.join(format!("1-2:1.{number}"));
             std::fs::create_dir_all(dir.join("0003:1.1/hidraw/hidraw-none")).unwrap();
@@ -2000,7 +2001,7 @@ mod tests {
         ] {
             std::fs::write(usb.join(file), text).unwrap();
         }
-        let board = gk68::report::boards_in(&root).remove(0);
+        let board = fks::report::boards_in(&root).remove(0);
         std::fs::remove_dir_all(root).unwrap();
         board
     }
@@ -2053,11 +2054,11 @@ mod tests {
     fn news_of_live_features_change_nothing_else() {
         let mut app = ready();
         app.asked_paint = Some(Paint::Dazzle);
-        let status = gk68_live::Report::Status(gk68_live::Kind::Screen, gk68_live::Status::Away);
+        let status = fks_live::Report::Status(fks_live::Kind::Screen, fks_live::Status::Away);
         for report in [
             status,
-            gk68_live::Report::App("Signal".into()),
-            gk68_live::Report::App("signal".into()),
+            fks_live::Report::App("Signal".into()),
+            fks_live::Report::App("signal".into()),
         ] {
             let _ = app.update(Message::LiveNews(live::News::Report(report)));
         }
@@ -2338,19 +2339,19 @@ mod tests {
     }
 
     /// Made up: every key sends A, but the knob and one Fn key differ.
-    fn via_state() -> gk68::via::State {
+    fn via_state() -> fks::via::State {
         let mut layers = vec![vec![4; 80]; 4];
         layers[0][4 * 16 + 7] = 0x7e1c;
         layers[2][0] = 0x35;
         layers[0][3 * 16 + 14] = 0x52;
-        let lighting = gk68::via::Lighting {
+        let lighting = fks::via::Lighting {
             brightness: 204,
             effect: 44,
             speed: 99,
             hue: 0,
             saturation: 255,
         };
-        gk68::via::State {
+        fks::via::State {
             protocol: 12,
             firmware: 0,
             layers,
@@ -2396,13 +2397,13 @@ mod tests {
 
     /// A simulated IF68 that outlives the writer thread, and how often it was written.
     #[derive(Clone)]
-    struct FakeVia(Arc<Mutex<(gk68::via::State, usize)>>);
+    struct FakeVia(Arc<Mutex<(fks::via::State, usize)>>);
 
     impl FakeVia {
         fn new() -> Self {
             Self(Arc::new(Mutex::new((via_state(), 0))))
         }
-        fn state(&self) -> gk68::via::State {
+        fn state(&self) -> fks::via::State {
             self.0.lock().unwrap().0.clone()
         }
         fn writes(&self) -> usize {
@@ -2410,8 +2411,8 @@ mod tests {
         }
     }
 
-    impl gk68::via::Link for FakeVia {
-        fn read(&mut self, what: gk68::via::Read) -> gk68::Result<gk68::via::Report> {
+    impl fks::via::Link for FakeVia {
+        fn read(&mut self, what: fks::via::Read) -> fks::Result<fks::via::Report> {
             let state = self.state();
             let light = state.lighting.unwrap();
             let mut b = what.request();
@@ -2453,7 +2454,7 @@ mod tests {
             Ok(b)
         }
 
-        fn write(&mut self, what: &gk68::live_via::Write) -> gk68::Result<()> {
+        fn write(&mut self, what: &fks::live_via::Write) -> fks::Result<()> {
             let b = what.bytes();
             let (state, writes) = &mut *self.0.lock().unwrap();
             *writes += 1;
@@ -2519,7 +2520,7 @@ mod tests {
             .collect();
         Order::ViaKeys(
             app.via_edits.keyboard,
-            gk68::live_via::Change {
+            fks::live_via::Change {
                 keys,
                 ..Default::default()
             },
@@ -2593,7 +2594,7 @@ mod tests {
     #[test]
     fn if68_plans_skip_protected_keys_and_what_is_already_there() {
         let mut app = on_if68(&FakeVia::new());
-        for at in gk68::if68::IF68.locked {
+        for at in fks::if68::IF68.locked {
             for layer in 0..4 {
                 assign(&mut app, layer, via::Place::Key(*at), 0x2b);
                 assert!(
@@ -2642,7 +2643,7 @@ mod tests {
             (Some(5), Some(90), None, Some((183, 162)))
         );
         click(&mut app, "Apply lighting");
-        let change = gk68::live_via::Change {
+        let change = fks::live_via::Change {
             keys: vec![],
             effect,
             brightness,
@@ -2656,7 +2657,7 @@ mod tests {
             |_| panic!("no phrase for lighting"),
         );
         assert!(matches!(app.outcome, Some(Ok(_))), "{:?}", app.outcome);
-        let light = gk68::via::Lighting {
+        let light = fks::via::Lighting {
             brightness: 90,
             effect: 5,
             speed: 99,
@@ -2665,7 +2666,7 @@ mod tests {
         };
         assert_eq!(
             dev.state(),
-            gk68::via::State {
+            fks::via::State {
                 lighting: Ok(light),
                 ..via_state()
             }
@@ -2681,19 +2682,19 @@ mod tests {
     }
 
     /// Its stock keys that matter here. All others send A or nothing.
-    fn ut472_state() -> gk68::via::State {
+    fn ut472_state() -> fks::via::State {
         let mut layers = vec![vec![1; 48]; 4];
         layers[0].fill(4);
         (layers[0][35], layers[0][40], layers[0][43]) = (0x5cd9, 0x5102, 0x5101);
         layers[1][36] = 0x5c00;
-        let lighting = gk68::via::Lighting {
+        let lighting = fks::via::Lighting {
             brightness: 255,
             effect: 7,
             speed: 0,
             hue: 0,
             saturation: 255,
         };
-        gk68::via::State {
+        fks::via::State {
             protocol: 9,
             firmware: 0,
             layers,
@@ -2757,7 +2758,7 @@ mod tests {
         } = app.via_edits.light.clone();
         assert_eq!((effect, speed), (Some(1), None));
         click(&mut app, "Apply lighting");
-        let change = gk68::live_via::Change {
+        let change = fks::live_via::Change {
             keys: vec![],
             effect,
             brightness,
@@ -2782,7 +2783,7 @@ mod tests {
         let fake = FakeVia::new();
         let (events, stream) = unbounded();
         let (_answer, answers) = channel();
-        let change = gk68::live_via::Change {
+        let change = fks::live_via::Change {
             brightness: Some(1),
             ..Default::default()
         };
@@ -2807,8 +2808,8 @@ mod tests {
     }
 
     /// The screen is open already, and keeps the commands it gets.
-    impl gk68::screen::Port for FakeVia {
-        fn ask(&mut self, what: gk68::screen::Ask) -> gk68::Result<gk68::via::Report> {
+    impl fks::screen::Port for FakeVia {
+        fn ask(&mut self, what: fks::screen::Ask) -> fks::Result<fks::via::Report> {
             let mut reply = what.request();
             assert_eq!(
                 reply[..2],
@@ -2822,8 +2823,8 @@ mod tests {
 
     struct FakePanel(Arc<Mutex<Vec<u8>>>, bool);
 
-    impl gk68::screen::Panel for FakePanel {
-        fn send(&mut self, frame: &gk68::screen::Frame) -> gk68::Result<Page> {
+    impl fks::screen::Panel for FakePanel {
+        fn send(&mut self, frame: &fks::screen::Frame) -> fks::Result<Page> {
             let page = *frame.bytes();
             self.0.lock().unwrap().push(page[1]);
             if self.1 && page[1] == 0x17 {
@@ -2849,7 +2850,7 @@ mod tests {
                 |_| panic!("no phrase for the clock"),
                 move |path, events, _, _| {
                     let panel = || Ok(Some(FakePanel(commands.clone(), fails)));
-                    let now = gk68::screen::Moment::now;
+                    let now = fks::screen::Moment::now;
                     writer::run_clock(
                         || Ok(keyboard.clone()),
                         panel,
@@ -2875,7 +2876,7 @@ mod tests {
 
     /// A simulated GK64: what was written, and which writes fail.
     #[derive(Clone, Default)]
-    struct FakeGk64(Arc<Mutex<Vec<gk68::semitek::light::Write>>>, Vec<usize>);
+    struct FakeGk64(Arc<Mutex<Vec<fks::semitek::light::Write>>>, Vec<usize>);
 
     fn sealed(mut page: Page) -> Page {
         let crc = |data: &[u8]| {
@@ -2899,8 +2900,8 @@ mod tests {
         page
     }
 
-    impl gk68::semitek::Link for FakeGk64 {
-        fn read(&mut self, what: gk68::semitek::Read) -> gk68::Result<Page> {
+    impl fks::semitek::Link for FakeGk64 {
+        fn read(&mut self, what: fks::semitek::Read) -> fks::Result<Page> {
             let mut page = what.request();
             page[2] = 1;
             let (model, firmware) = (656801801u32.to_le_bytes(), 0x9020_6410u32.to_le_bytes());
@@ -2910,8 +2911,8 @@ mod tests {
         }
     }
 
-    impl gk68::semitek::light::Port for FakeGk64 {
-        fn write(&mut self, what: gk68::semitek::light::Write) -> gk68::Result<Page> {
+    impl fks::semitek::light::Port for FakeGk64 {
+        fn write(&mut self, what: fks::semitek::light::Write) -> fks::Result<Page> {
             let mut sent = self.0.lock().unwrap();
             sent.push(what);
             if self.1.contains(&sent.len()) {
@@ -2922,12 +2923,12 @@ mod tests {
             page[1] = u8::from(page[0] == 0x27);
             Ok(sealed(page))
         }
-        fn macro_key(&mut self, _: Duration) -> gk68::Result<Option<u8>> {
+        fn macro_key(&mut self, _: Duration) -> fks::Result<Option<u8>> {
             Ok(None)
         }
     }
 
-    use gk68::semitek::layer::{Does, Layer, Memory};
+    use fks::semitek::layer::{Does, Layer, Memory};
 
     /// Made up, with more presses on keys further on.
     fn gk64_state(known: Option<Layer>) -> Message {
@@ -3087,7 +3088,7 @@ mod tests {
         assert!(ui(&app).find("Store on layer 3").is_err());
         click(&mut app, "CyberPastel");
         click(&mut app, "Store on layer 3");
-        let picture = gk68::semitek::keys::themed(app.themes[0].as_ref().unwrap());
+        let picture = fks::semitek::keys::themed(app.themes[0].as_ref().unwrap());
         let (dev, file) = (FakeGk64::default(), std::path::PathBuf::from(temp_path()));
         drive_gk64(
             &mut app,
@@ -3102,8 +3103,8 @@ mod tests {
             app.outcome
         );
         assert!(app.gk64_edits.theme.is_none() && app.undo.is_empty());
-        let stored = |w: &gk68::semitek::light::Write| {
-            matches!(w, gk68::semitek::light::Write::StoreLighting(_))
+        let stored = |w: &fks::semitek::light::Write| {
+            matches!(w, fks::semitek::light::Write::StoreLighting(_))
         };
         assert_eq!(
             dev.0.lock().unwrap().iter().filter(|w| stored(w)).count(),
@@ -3307,7 +3308,7 @@ mod tests {
     }
 
     impl Port for Fake {
-        fn query(&mut self, h: [u8; 5]) -> gk68::Result<Page> {
+        fn query(&mut self, h: [u8; 5]) -> fks::Result<Page> {
             let mut page = [0; 64];
             let (n, p) = match h[0] {
                 0x8f => {
@@ -3351,7 +3352,7 @@ mod tests {
             page.copy_from_slice(&self.maps.lock().unwrap()[usize::from(n)][start..start + 64]);
             Ok(page)
         }
-        fn write_key(&mut self, frame: &KeyFrame) -> gk68::Result<()> {
+        fn write_key(&mut self, frame: &KeyFrame) -> fks::Result<()> {
             let b = frame.bytes();
             if self.accepts() {
                 let at = usize::from(b[2]) * 4;
@@ -3360,13 +3361,13 @@ mod tests {
             }
             Ok(())
         }
-        fn write_profile(&mut self, frame: &gk68::live_profile::ProfileFrame) -> gk68::Result<()> {
+        fn write_profile(&mut self, frame: &fks::live_profile::ProfileFrame) -> fks::Result<()> {
             if self.accepts() {
                 *self.profile.lock().unwrap() = frame.bytes()[1];
             }
             Ok(())
         }
-        fn write_fn(&mut self, frame: &gk68::keymap::FnFrame) -> gk68::Result<()> {
+        fn write_fn(&mut self, frame: &fks::keymap::FnFrame) -> fks::Result<()> {
             let b = frame.bytes();
             if self.accepts() {
                 let at = usize::from(b[3]) * 4;
@@ -3375,7 +3376,7 @@ mod tests {
             }
             Ok(())
         }
-        fn write_rgb(&mut self, frame: &gk68::rgb::Frame) -> gk68::Result<()> {
+        fn write_rgb(&mut self, frame: &fks::rgb::Frame) -> fks::Result<()> {
             if self.accepts() {
                 self.rgb
                     .lock()
@@ -3384,7 +3385,7 @@ mod tests {
             }
             Ok(())
         }
-        fn write_picture(&mut self, frame: &gk68::theme::PictureFrame) -> gk68::Result<()> {
+        fn write_picture(&mut self, frame: &fks::theme::PictureFrame) -> fks::Result<()> {
             if self.accepts() {
                 let b = frame.bytes();
                 let (at, len) = (usize::from(b[3]) * 56, usize::from(b[4]));
@@ -3393,16 +3394,13 @@ mod tests {
             }
             Ok(())
         }
-        fn write_debounce(
-            &mut self,
-            frame: &gk68::live_debounce::DebounceFrame,
-        ) -> gk68::Result<()> {
+        fn write_debounce(&mut self, frame: &fks::live_debounce::DebounceFrame) -> fks::Result<()> {
             if self.accepts() {
                 *self.debounce.lock().unwrap() = frame.bytes()[1];
             }
             Ok(())
         }
-        fn write_option(&mut self, frame: &gk68::live_options::OptionFrame) -> gk68::Result<()> {
+        fn write_option(&mut self, frame: &fks::live_options::OptionFrame) -> fks::Result<()> {
             if self.accepts() {
                 let mut page = *frame.bytes();
                 page[0] |= 0x80;
@@ -3411,7 +3409,7 @@ mod tests {
             }
             Ok(())
         }
-        fn write_switch(&mut self, frame: &gk68::live_switch::SwitchFrame) -> gk68::Result<()> {
+        fn write_switch(&mut self, frame: &fks::live_switch::SwitchFrame) -> fks::Result<()> {
             if self.accepts() {
                 let b = frame.bytes();
                 let start = usize::from(b[3]) * 56;
@@ -3425,7 +3423,7 @@ mod tests {
     fn temp_path() -> String {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         let n = NEXT.fetch_add(1, Ordering::Relaxed);
-        let name = format!("gk68-gui-{}-{n}.json", std::process::id());
+        let name = format!("fks-gui-{}-{n}.json", std::process::id());
         std::env::temp_dir().join(name).to_str().unwrap().into()
     }
 
@@ -3625,7 +3623,7 @@ mod tests {
         if !app.backups.open {
             click(app, "Backups");
         }
-        let found = gk68::backups::list_in(&dir).map_err(|e| e.to_string());
+        let found = fks::backups::list_in(&dir).map_err(|e| e.to_string());
         let _ = app.update(Message::Backups(backups::Edit::Found(found)));
         dir
     }
@@ -3999,7 +3997,7 @@ mod tests {
             ("Mac", Change::Mac(true), 0x89, 1, 1),
             (
                 "60 min",
-                Change::Sleep(gk68::live_options::Timer::BluetoothDeep, 60),
+                Change::Sleep(fks::live_options::Timer::BluetoothDeep, 60),
                 0x91,
                 13,
                 14,
@@ -4047,7 +4045,7 @@ mod tests {
         let mut app = ready();
         let _ = app.update(Message::Show(View::Settings));
         let _ = app.update(Message::PickOption(Change::Sleep(
-            gk68::live_options::Timer::Bluetooth,
+            fks::live_options::Timer::Bluetooth,
             30,
         )));
         assert!(
@@ -4209,7 +4207,7 @@ mod tests {
         // From raindrop, from off, and from a dark effect.
         for start in [RAIN, [0, 4, 0, 7, 1, 2, 3], [1, 0, 0, 7, 1, 2, 3]] {
             let now = lights(start);
-            for mode in &gk68::rgb::MODES {
+            for mode in &fks::rgb::MODES {
                 let mut draft = Draft::default();
                 // Leftovers from another effect must not break this one.
                 draft.pick(Pick::Speed(1), &now);
@@ -4256,7 +4254,7 @@ mod tests {
 
     #[test]
     fn theme_files_load_and_bad_ones_say_why() {
-        let dir = std::env::temp_dir().join(format!("gk68-gui-themes-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("fks-gui-themes-{}", std::process::id()));
         std::fs::create_dir(&dir).unwrap();
         let good = r##"{"name":"Mine","colors":{"a":"#112233"},"default":"a","keys":{}}"##;
         std::fs::write(dir.join("a.json"), good).unwrap();
@@ -4334,7 +4332,7 @@ mod tests {
     #[test]
     #[ignore]
     fn render() {
-        let dir = std::env::var("GK68_RENDER_DIR").expect("GK68_RENDER_DIR");
+        let dir = std::env::var("FKS_RENDER_DIR").expect("FKS_RENDER_DIR");
         let mut app = ready();
         let _ = app.update(Message::Select(92));
         let _ = app.update(Message::Assign(Choice(0x0300_cd00)));
@@ -4348,8 +4346,8 @@ mod tests {
         app.explaining = false;
         for edit in [
             live::Edit::Open,
-            live::Edit::App(gk68_live::Kind::Alerts, "Signal".into()),
-            live::Edit::Turn(gk68_live::Kind::Alerts, Some(live::Mode::Alerts)),
+            live::Edit::App(fks_live::Kind::Alerts, "Signal".into()),
+            live::Edit::Turn(fks_live::Kind::Alerts, Some(live::Mode::Alerts)),
         ] {
             let _ = app.update(Message::Live(edit));
         }
@@ -4363,7 +4361,7 @@ mod tests {
         (state.layers[0][26], state.layers[2][26]) = (0x13, 0x7e10);
         let _ = app.update(Message::ViaLoaded(Ok(state)));
         for edit in [
-            live::Edit::Turn(gk68_live::Kind::Screen, Some(live::Mode::Page)),
+            live::Edit::Turn(fks_live::Kind::Screen, Some(live::Mode::Page)),
             live::Edit::Agree,
         ] {
             let _ = app.update(Message::Live(edit));
@@ -4389,13 +4387,13 @@ mod tests {
         app.accepted = Keyboard::ALL.into();
         app.live.open = true;
         let _ = app.update(Message::Live(live::Edit::Turn(
-            gk68_live::Kind::Screen,
+            fks_live::Kind::Screen,
             None,
         )));
         let _ = app.update(Message::Live(live::Edit::Open));
         plug(&mut app, &[Keyboard::If68]);
         let _ = app.update(Message::ViaLoaded(
-            via::read(&gk68::if68::IF68).or_else(|_| Ok(via_state())),
+            via::read(&fks::if68::IF68).or_else(|_| Ok(via_state())),
         ));
         for (n, name) in ["if68", "if68-mac", "if68-fn"].iter().enumerate() {
             let _ = app.update(Message::ShowLayer(n));
@@ -4415,7 +4413,7 @@ mod tests {
         draw(&app, "if68-light");
         plug(&mut app, &[Keyboard::Ut472]);
         let _ = app.update(Message::ViaLoaded(
-            via::read(&gk68::ut472::UT472).or_else(|_| Ok(ut472_state())),
+            via::read(&fks::ut472::UT472).or_else(|_| Ok(ut472_state())),
         ));
         draw(&app, "ut472");
         let _ = app.update(Message::ShowLayer(1));
@@ -4478,7 +4476,7 @@ mod tests {
             let _ = app.update(Message::Writer(Event::Line(line.into())));
         }
         let _ = app.update(Message::Writer(Event::Saved(
-            "/home/you/.local/state/gk68/keymap-1.json".into(),
+            "/home/you/.local/state/fks/keymap-1.json".into(),
         )));
         let _ = app.update(Message::Writer(Event::Ask("quick brown fox")));
         draw(&app, "confirm");
@@ -4487,7 +4485,7 @@ mod tests {
         draw(&app, "done");
         let mut app = ready();
         let _ = app.update(Message::Show(View::Lighting));
-        pick(&mut app, Pick::Mode(&gk68::rgb::MODES[4]));
+        pick(&mut app, Pick::Mode(&fks::rgb::MODES[4]));
         pick(&mut app, Pick::Color("64E1D2".into()));
         draw(&app, "lighting");
         pick(&mut app, Pick::Theme(0));

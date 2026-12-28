@@ -304,28 +304,77 @@ pub fn save(path: &str, data: &Value) -> Result<()> {
     result.and(cleanup)
 }
 
-/// Where people put their own themes and layers, and settings are kept. May not exist.
-pub fn config_dir() -> Option<PathBuf> {
+const FOLDER: &str = "fks";
+/// What this app was called until 2026-12-27.
+const OLD_FOLDER: &str = "gk68";
+
+fn config_base() -> Option<PathBuf> {
     let base = std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
         .filter(|dir| dir.is_absolute());
-    let base = base.or_else(|| std::env::home_dir().map(|home| home.join(".config")))?;
-    Some(base.join("gk68"))
+    base.or_else(|| std::env::home_dir().map(|home| home.join(".config")))
+}
+
+fn state_base() -> Result<PathBuf> {
+    match (std::env::var("XDG_STATE_HOME"), std::env::var("HOME")) {
+        (Ok(dir), _) if dir.starts_with('/') => Ok(PathBuf::from(dir)),
+        (_, Ok(home)) if home.starts_with('/') => Ok(PathBuf::from(home).join(".local/state")),
+        _ => Err(io::Error::other("HOME is not set, nowhere to save")),
+    }
+}
+
+/// Where people put their own themes and layers, and settings are kept. May not exist.
+pub fn config_dir() -> Option<PathBuf> {
+    Some(config_base()?.join(FOLDER))
 }
 
 /// Where this program keeps its own files. Private to the user. Made if it is not there.
 pub fn state_dir() -> Result<PathBuf> {
-    let base = match (std::env::var("XDG_STATE_HOME"), std::env::var("HOME")) {
-        (Ok(dir), _) if dir.starts_with('/') => PathBuf::from(dir),
-        (_, Ok(home)) if home.starts_with('/') => PathBuf::from(home).join(".local/state"),
-        _ => return Err(io::Error::other("HOME is not set, nowhere to save")),
-    };
-    let dir = base.join("gk68");
+    let dir = state_base()?.join(FOLDER);
     fs::DirBuilder::new()
         .recursive(true)
         .mode(0o700)
         .create(&dir)?;
     Ok(dir)
+}
+
+/// Takes over the folders from when this app was called gk68. Call it first, before
+/// anything makes the new ones.
+pub fn move_old_folders() -> Result<()> {
+    let state = state_base().ok();
+    for base in [config_base(), state].into_iter().flatten() {
+        move_old_folder(&base).map_err(|e| {
+            io::Error::other(format!(
+                "Cannot move {OLD_FOLDER} to {FOLDER} in {}: {e}",
+                base.display()
+            ))
+        })?;
+    }
+    Ok(())
+}
+
+/// A link stays at the old place. An old version that still runs then uses the same lock
+/// files, so the two never write to a keyboard at once.
+fn move_old_folder(base: &std::path::Path) -> Result<()> {
+    let (old, new) = (base.join(OLD_FOLDER), base.join(FOLDER));
+    if new.symlink_metadata().is_ok() {
+        return Ok(());
+    }
+    let kind = match old.symlink_metadata() {
+        Ok(old) => old.file_type(),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e),
+    };
+    if kind.is_symlink() {
+        // Someone keeps it elsewhere, so it stays there.
+        return std::os::unix::fs::symlink(OLD_FOLDER, new);
+    }
+    match fs::rename(&old, &new) {
+        // Another start was quicker.
+        Err(e) if e.kind() == io::ErrorKind::NotFound && new.is_dir() => return Ok(()),
+        result => result?,
+    }
+    std::os::unix::fs::symlink(FOLDER, &old).or_else(|e| fs::rename(&new, &old).and(Err(e)))
 }
 
 /// Acquire the advisory lock until the returned file is dropped. The holder
@@ -345,7 +394,7 @@ fn take_turn(path: &std::path::Path, wait: Duration) -> Result<fs::File> {
             Err(fs::TryLockError::Error(e)) => return Err(e),
             Err(fs::TryLockError::WouldBlock) if std::time::Instant::now() >= end => {
                 return Err(io::Error::other(
-                    "Another gk68 program is using the keyboard",
+                    "Another FKS program is using the keyboard",
                 ));
             }
             Err(fs::TryLockError::WouldBlock) => {
@@ -440,7 +489,7 @@ mod tests {
 
     #[test]
     fn only_one_shows_things() {
-        let path = std::env::temp_dir().join(format!("gk68-page-{}", std::process::id()));
+        let path = std::env::temp_dir().join(format!("fks-page-{}", std::process::id()));
         let first = claim(&path).unwrap();
         assert!(
             claim(&path)
@@ -455,7 +504,7 @@ mod tests {
 
     #[test]
     fn programs_take_turns() {
-        let path = std::env::temp_dir().join(format!("gk68-lock-{}", std::process::id()));
+        let path = std::env::temp_dir().join(format!("fks-lock-{}", std::process::id()));
         let first = take_turn(&path, Duration::ZERO).unwrap();
         assert!(take_turn(&path, Duration::from_millis(60)).is_err());
         let other = path.clone();
@@ -518,6 +567,55 @@ mod tests {
             .is_err()
         );
         assert_eq!(calls, 1);
+    }
+
+    #[test]
+    fn the_old_folder_moves_once_and_stays_reachable() {
+        let base = std::env::temp_dir().join(format!("fks-move-{}", std::process::id()));
+        let (old, new) = (base.join("gk68"), base.join("fks"));
+        let is_link = |path: &PathBuf| path.symlink_metadata().unwrap().is_symlink();
+        let reset = || {
+            let _ = fs::remove_dir_all(&base);
+            fs::create_dir_all(&base).unwrap();
+        };
+        // A new user has nothing to move, and gets nothing.
+        reset();
+        move_old_folder(&base).unwrap();
+        move_old_folder(&base.join("missing")).unwrap();
+        assert_eq!(fs::read_dir(&base).unwrap().count(), 0);
+
+        fs::create_dir(&old).unwrap();
+        fs::write(old.join("live.json"), "mine").unwrap();
+        // An old version that still runs has the keyboard.
+        let turn = take_turn(&old.join("gk68.lock"), Duration::ZERO).unwrap();
+        move_old_folder(&base).unwrap();
+        move_old_folder(&base).unwrap();
+        assert!(is_link(&old) && !is_link(&new));
+        for dir in [&old, &new] {
+            assert_eq!(fs::read_to_string(dir.join("live.json")).unwrap(), "mine");
+            assert!(take_turn(&dir.join("gk68.lock"), Duration::ZERO).is_err());
+        }
+        drop(turn);
+        assert!(take_turn(&new.join("gk68.lock"), Duration::ZERO).is_ok());
+
+        // Both there: neither is touched.
+        reset();
+        for dir in [&old, &new] {
+            fs::create_dir(dir).unwrap();
+        }
+        fs::write(old.join("a"), "").unwrap();
+        move_old_folder(&base).unwrap();
+        assert!(!is_link(&old) && old.join("a").exists() && !new.join("a").exists());
+
+        // One that is kept elsewhere stays there.
+        reset();
+        fs::create_dir(base.join("dotfiles")).unwrap();
+        fs::write(base.join("dotfiles/live.json"), "mine").unwrap();
+        std::os::unix::fs::symlink("dotfiles", &old).unwrap();
+        move_old_folder(&base).unwrap();
+        assert!(is_link(&old) && base.join("dotfiles/live.json").exists());
+        assert_eq!(fs::read_to_string(new.join("live.json")).unwrap(), "mine");
+        fs::remove_dir_all(&base).unwrap();
     }
 
     #[test]

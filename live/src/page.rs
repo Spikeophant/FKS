@@ -2,8 +2,8 @@
 use crate::card::{Canvas, INK, MARGIN, Message, PURPLE, tidy};
 use crate::watch::{Call, Event};
 use cosmic_text::FontSystem;
-use gk68::screen::{Moment, Next, Size};
-use gk68::theme::Rgb;
+use fks::screen::{Moment, Next, Size};
+use fks::theme::Rgb;
 use std::collections::VecDeque;
 use std::io::Error;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, TryRecvError};
@@ -465,7 +465,7 @@ mod tests {
     #[test]
     #[ignore]
     fn render() {
-        let dir = std::env::var("GK68_RENDER_DIR").expect("GK68_RENDER_DIR");
+        let dir = std::env::var("FKS_RENDER_DIR").expect("FKS_RENDER_DIR");
         let (mut fonts, message) = (fonts(), message("Example", "Build finished"));
         let page = sample(&mut fonts, &message, SIZE).unwrap();
         let head = format!("P6 {} {} 255\n", SIZE.width, SIZE.height);

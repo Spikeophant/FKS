@@ -3,13 +3,13 @@
 use crate::writer::{self, Kind, Order};
 use crate::{App, Board, ERROR, Keyboard, LILAC, MUTED, Message, ORCHID, SUCCESS, Status};
 use crate::{board, card, gk64, heading, hint, plain, primary, via};
-use gk68::backups::{self, Backup, Content, Found};
-use gk68::decode::{binding, position};
-use gk68::keymap::phrase;
-use gk68::live_switch::Switches;
-use gk68::live_via::must_type;
-use gk68::rgb::Lights;
-use gk68::semitek::layer::{Keys, Layer};
+use fks::backups::{self, Backup, Content, Found};
+use fks::decode::{binding, position};
+use fks::keymap::phrase;
+use fks::live_switch::Switches;
+use fks::live_via::must_type;
+use fks::rgb::Lights;
+use fks::semitek::layer::{Keys, Layer};
 use iced::widget::{column, row, scrollable, text};
 use iced::{Center, Element, Fill, Task};
 
@@ -102,7 +102,7 @@ pub fn update(app: &mut App, edit: Edit) -> (Option<Order>, Task<Message>) {
 
 fn keyboard(content: &Content) -> Keyboard {
     match content {
-        Content::Via(board, _) if board.usb.name == gk68::ut472::UT472.usb.name => Keyboard::Ut472,
+        Content::Via(board, _) if board.usb.name == fks::ut472::UT472.usb.name => Keyboard::Ut472,
         Content::Via(..) => Keyboard::If68,
         Content::Layer(_) => Keyboard::Gk64,
         _ => Keyboard::Gk68,
@@ -218,7 +218,7 @@ fn parts(app: &App, content: &Content) -> Vec<Part> {
 
 fn too_many(command: &str) -> String {
     format!(
-        "Too many letters would change at once to confirm them by typing. In a terminal, gk68 {command} with the \
+        "Too many letters would change at once to confirm them by typing. In a terminal, fksctl {command} with the \
          file below puts them back without that."
     )
 }
@@ -293,7 +293,7 @@ fn gk68_parts(board: &Board, content: &Content, app: &App) -> Vec<Part> {
                 .lights
                 .as_ref()
                 .ok()
-                .filter(|now| gk68::live_theme::shows_slot(&now.values));
+                .filter(|now| fks::live_theme::shows_slot(&now.values));
             let mut lines = shown.map_or(vec![], |now| different(now, then, |l| lights(l)));
             lines.push(format!("Picture in slot 4: {name}"));
             Part::new(Kind::Theme, lines)
